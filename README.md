@@ -1,3 +1,19 @@
+# Mendy — Camera and projector prototype
+
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/ChanEunPark/mendy-mellon)
+
+## Public website deployment
+
+Use **Deploy to Render**, sign in, and deploy the free web service defined in `render.yaml`. After deployment succeeds, Render displays the actual public HTTPS URL. This README does not yet claim a live deployment.
+
+Open the public URL on a phone. On the camera laptop, open the same URL with `?mode=camera` and start the USB camera. Open `?mode=projector` on the projector display. The public HTTPS address replaces localhost and local Wi-Fi addresses; all devices must use the same deployed server. The camera laptop still needs to stay on with its camera page open.
+
+This prototype is one shared studio session. Anyone using the public site participates in that same session, including receiving the camera feed while the operator is broadcasting. State, images and print references are held in memory and reset on server restart. Free hosting may pause when idle, making the first visit slower.
+
+The server supports the hosting provider's `PORT` and public URL, exposes `/health`, and sends keep-alives for real-time updates. No database or paid service is required for this demo.
+
+---
+
 # Mendy — Figma prototype
 
 Run `node server.mjs` from this folder, then open http://localhost:4173.

@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: mendy-mellon
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: node --check server.mjs && node --check public/app.js
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production

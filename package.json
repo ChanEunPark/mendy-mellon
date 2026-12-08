@@ -1,1 +1,11 @@
-{"name":"mendy-prototype","private":true,"scripts":{"start":"node server.mjs","check":"node --check server.mjs && node --check public/app.js"}}
+{
+  "name": "mendy-prototype",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check public/app.js"
+  },
+  "engines": {
+    "node": ">=22 <25"
+  }
+}
