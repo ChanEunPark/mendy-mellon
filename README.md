@@ -1,10 +1,20 @@
 # Mendy — Camera and projector prototype
 
+## Open the live prototype
+
+**[Open Mendy on your phone or computer](https://mendy-mellon.onrender.com/)**
+
+- [Camera station — open on the laptop connected to the USB camera](https://mendy-mellon.onrender.com/?mode=camera)
+- [Projector output — move this window to the projector display](https://mendy-mellon.onrender.com/?mode=projector)
+- [Area preset selection](https://mendy-mellon.onrender.com/?mode=setup)
+
+These are public HTTPS links. Visitors do not need the same Wi-Fi. Start the station camera to provide the garment video; the laptop must remain on while broadcasting. The free server may take about a minute to wake after being idle.
+
 [Deploy to Render](https://render.com/deploy?repo=https://github.com/ChanEunPark/mendy-mellon)
 
 ## Public website deployment
 
-Use **Deploy to Render**, sign in, and deploy the free web service defined in `render.yaml`. After deployment succeeds, Render displays the actual public HTTPS URL. This README does not yet claim a live deployment.
+Use **Deploy to Render**, sign in, and deploy the free web service defined in `render.yaml`. The current deployment is live at https://mendy-mellon.onrender.com/. Render reports the deployment as Live; browser checks confirmed public page access and synchronized projector output.
 
 Open the public URL on a phone. On the camera laptop, open the same URL with `?mode=camera` and start the USB camera. Open `?mode=projector` on the projector display. The public HTTPS address replaces localhost and local Wi-Fi addresses; all devices must use the same deployed server. The camera laptop still needs to stay on with its camera page open.
 
