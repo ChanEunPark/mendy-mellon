@@ -1,0 +1,191 @@
+const app=document.querySelector('#app'),mode=new URLSearchParams(location.search).get('mode');
+const colors=[],patches=[];
+const names=Array.from({length:16},(_,i)=>'Pattern '+(i+1));
+let s={step:Math.max(0,Math.min(7,(new URLSearchParams(location.search).get('screen')==='8'?2:Number(new URLSearchParams(location.search).get('screen')))||0)),color:0,pattern:0,patch:0,paths:[],strokes:[],damageSelection:[],areaPreset:null,damageMarginPx:2*96/25.4,areaSet:new URLSearchParams(location.search).get('screen')==='3',brushSize:8,exampleArea:false,source:'remote',cal:{x:0,y:0,scale:1}},canvas,ctx,current=[],drawing=false,redo=[],eraser=false,stream,remote,remoteAt=0,resultURL='',busy=false;
+const video=document.createElement('video');video.autoplay=true;video.muted=true;video.playsInline=true;
+function toast(t){const e=document.querySelector('#toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.style.opacity=0,3500);}
+function publish(){fetch('/state',{method:'POST',body:JSON.stringify({...s,role:mode||'phone'})}).catch(()=>toast('Connection lost. Check the studio server.'));}
+const events=new EventSource('/events');let initialized=false;events.onmessage=e=>{const v=JSON.parse(e.data);if(v.source==='demo')v.source='remote';if(!v.paths){initialized=true;return;}if(mode==='projector'){s=v;maskDirty=true;return;}if(['camera','setup'].includes(mode)&&v.role==='phone'){s={...v,cal:v.cal||s.cal};return;}if(initialized&&v.role==='setup'&&v.areaPreset){s={...s,...v};maskDirty=true;render();return;}if(initialized){s.cal=v.cal||s.cal;if(['setup','camera'].includes(v.role)&&s.source!==v.source){s.source=v.source;render();}}if(!initialized){initialized=true;if(v.source)s.source=v.source;if(v.cal)s.cal=v.cal;render();}};
+const frameNames=['tutorial','alignment','draw','area','color','pattern','patch','result'];
+const frameMarkup={};let damageProfile=null,originalPalettes,frameReady=false,paintVersion=0;
+const frameAssets=Promise.all([fetch('/assets/figma/damage-regions.json').then(r=>r.json()).then(p=>{damageProfile=p;maskDirty=true;}),...frameNames.map(async name=>{frameMarkup[name]=await(await fetch('/assets/figma/'+name+'.svg')).text();}),fetch('/assets/figma/palettes.json').then(r=>r.json()).then(p=>{originalPalettes=p;colors.splice(0,colors.length,...p.color.map(x=>x.fill));patches.splice(0,patches.length,...p.patch.map(x=>x.fill));})]).then(()=>{frameReady=true;const preset=new URLSearchParams(location.search).get('preset');if(preset&&mode!=='projector'){applyAreaPreset(preset);for(const key of ['color','pattern','patch']){const value=new URLSearchParams(location.search).get(key);if(value!==null&&/^\d+$/.test(value)&&Number(value)<16)s[key]=Number(value);}if(new URLSearchParams(location.search).get('screen')==='3')s.step=3;publish();}render();});
+function hotspot(label,id,x,y,w,h){return `<button type="button" class="hotspot" id="${id}" aria-label="${label}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><span class="sr-only">${label}</span></button>`;}
+function fitFrame(){const viewport=document.querySelector('.phone-viewport'),frame=document.querySelector('.shell');if(!viewport||!frame)return;const scale=Math.min(1,innerWidth/393,innerHeight/852);viewport.style.width=393*scale+'px';viewport.style.height=852*scale+'px';frame.style.transform=`scale(${scale})`;}
+window.addEventListener('resize',fitFrame);
+function render(){
+ thicknessCarry=thicknessGroup?.isConnected?getComputedStyle(thicknessGroup).transform:null;
+ if(drawing){drawing=false;current=[];activePointer=null;maskDirty=true;}
+ if(mode==='projector'){app.innerHTML='<div class="projector"><canvas id="view"></canvas><div class="tools"><button class="tool" id="full" aria-label="Fullscreen">⛶</button><button class="tool" id="settings" aria-label="Projection settings">⚙</button></div></div>';bind();document.querySelector('#full').onclick=()=>document.documentElement.requestFullscreen?.();document.querySelector('#settings').onclick=settings;return;}
+ if(mode==='camera'){station();return;}
+ if(mode==='setup'){renderSetup();return;}
+ if(!frameReady)return;
+ const name=frameNames[s.step],version=++paintVersion;
+ const instructions=['Use the clips to secure your garment to the rack.','Make sure your garment is flat and fully visible within the frame.',"Draw a circle around the area you’d like to mend.","Check that the highlighted area covers everything you'd like to mend.",'Color','Pattern','Patch',''];
+ let controls=s.step===2?hotspot('Back','back',16,780,180.5,40)+'<button type="button" class="set-area-button" id="set-area">Set Area</button>':hotspot('Back','back',16,780,180.5,40)+hotspot('Next','next',196.5,780,180.5,40);
+ if(s.step===2)controls+=`<button class="hotspot" id="thickness-toggle" aria-label="Adjust brush thickness" style="left:0;top:140px;width:24px;height:428px"></button><div class="thickness-input" id="thickness" role="slider" tabindex="0" aria-label="Brush thickness" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="64" hidden></div>`+hotspot('Undo','undo',16,76,44,40)+hotspot('Redo','redo',60,76,44,40)+hotspot('Draw','pen',289,76,40,40)+hotspot('Erase','erase',337,76,40,40);
+ if(s.step>=4&&s.step<=6){const tabY=379;['Color','Pattern','Patch'].forEach((label,i)=>{controls+=hotspot(label,'tab-'+(i+4),17+i*119.6667,tabY,119.6667,40);});const count=originalPalettes[s.step===4?'color':s.step===5?'pattern':'patch'].length,baseY=443;for(let i=0;i<count;i++)controls+=hotspot((s.step===4?'Color ':s.step===5?names[i]:'Patch ')+(s.step===5?'':i+1),'swatch-'+i,25+(i%4)*93,baseY+Math.floor(i/4)*80,64,64);}
+ if(s.step===7)controls+=hotspot('Print','print',16,634,361,52)+hotspot('Save Image','save',16,696,361,52);
+ app.innerHTML=`<div class="phone-viewport"><section class="shell" aria-label="${instructions[s.step]||'Mending reference'}"><div class="figma-art" aria-hidden="true">${frameMarkup[name]}</div><div class="hit-targets">${controls}</div><p class="sr-only">${instructions[s.step]}</p></section></div>`;fitFrame();
+ const svg=document.querySelector('.figma-art svg');svg.setAttribute('focusable','false');
+ if(s.step===5||s.step===6)textureThreads(svg);
+ if(s.step===3){
+  // Confirmation is read-only: remove the original tool artwork and its slider.
+  for(const index of [2,3,6,8])svg.querySelector(`[filter^="url(#filter${index}_d"]`)?.remove();
+  [...svg.querySelectorAll('path')].find(p=>p.getAttribute('fill')==='black'&&p.getAttribute('d')?.startsWith('M96.9234'))?.remove();
+  const description=document.createElement('p');description.className='confirmation-description';description.innerHTML="Check that the highlighted area<br>covers everything you'd like to mend.";document.querySelector('.shell').append(description);
+ }
+
+ // Keep the original vector text and every original control, border and shadow.
+ // Replace only the image rectangle with the live feed at its original paint order.
+ const photo=svg.querySelector('[data-camera]');
+ if(photo){const ns='http://www.w3.org/2000/svg',fo=document.createElementNS(ns,'foreignObject');fo.setAttribute('x',s.step===7?'50':'0');fo.setAttribute('y',s.step===7?'136':'60');fo.setAttribute('width',s.step===7?'293':'393');fo.setAttribute('height',s.step===7?'448':'600');const view=document.createElement('canvas');view.id='view';view.setAttribute('aria-label','Live garment camera');fo.append(view);photo.after(fo);bind();photo.style.visibility='hidden';}
+ if(s.step===0){const ns='http://www.w3.org/2000/svg',gif=document.createElementNS(ns,'image');gif.setAttribute('href','/assets/figma/tutorial.gif');gif.setAttribute('x','16');gif.setAttribute('y','97');gif.setAttribute('width','361');gif.setAttribute('height','488.589');gif.setAttribute('preserveAspectRatio','none');const illustration=[...svg.querySelectorAll('path')].find(p=>p.getAttribute('fill')?.startsWith('url(#pattern0'));if(illustration){const clip=document.createElementNS(ns,'clipPath');clip.id='tutorial-image-clip';const shape=illustration.cloneNode();shape.removeAttribute('fill');clip.append(shape);svg.append(clip);gif.setAttribute('clip-path','url(#tutorial-image-clip)');illustration.after(gif);}}
+ if([2,3].includes(s.step))svg.querySelector('[data-example-area]')?.remove();
+ if(s.step===2){document.querySelector('#undo').onclick=undoDrawing;document.querySelector('#redo').onclick=redoDrawing;document.querySelector('#pen').onclick=()=>{eraser=false;render();};document.querySelector('#erase').onclick=()=>{eraser=true;render();};syncDrawingTools(svg);}
+ document.querySelector('#set-area')?.addEventListener('click',setMendingArea);
+ const back=document.querySelector('#back');if(back)back.onclick=()=>{if(s.step>0){if(s.step===3){s.areaSet=false;maskDirty=true;}s.step--;publish();render();}};
+ const next=document.querySelector('#next');if(next)next.onclick=async()=>{if([2,3].includes(s.step)&&!hasMendingArea()){toast('Draw a circle around the area you’d like to mend.');return;}if(s.step===6&&s.source==='remote'&&Date.now()-remoteAt>3500){toast('Reconnect the station camera before capturing.');return;}if(s.step===6)resultURL=await capture();if(s.step===7){s.color=0;s.pattern=0;s.patch=0;tileImage=null;tileKey='';s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;undoStack=[];redoStack=[];maskDirty=true;s.step=0;}else s.step++;publish();render();};
+ if(s.step>=4&&s.step<=6){const key=s.step===4?'color':s.step===5?'pattern':'patch';svg.querySelectorAll('[data-swatch]').forEach(el=>{const selected=+el.dataset.swatch===s[key];el.setAttribute('stroke',selected?'#FF6B43':'#C8BDAA');el.setAttribute('stroke-width',selected?'4':'1');});const count=originalPalettes[key].length;for(let i=0;i<count;i++){const b=document.querySelector('#swatch-'+i);b.setAttribute('aria-pressed',String(s[key]===i));b.onclick=()=>{s[key]=i;publish();render();};}for(let i=4;i<=6;i++){const b=document.querySelector('#tab-'+i);b.setAttribute('aria-pressed',String(s.step===i));b.onclick=()=>{s.step=i;publish();render();};}}
+ if(s.step===7){if(resultURL){const image=document.createElementNS('http://www.w3.org/2000/svg','image');image.setAttribute('href',resultURL);image.setAttribute('x','50');image.setAttribute('y','136');image.setAttribute('width','293');image.setAttribute('height','448');photo.after(image);canvas=null;}document.querySelector('#save').onclick=async()=>{resultURL=resultURL||await capture();save();};document.querySelector('#print').onclick=async()=>{resultURL=resultURL||await capture();print();};}
+}
+const EXAMPLE_AREA="M125.87 389.425C102.927 449.171 98.9329 457.027 76.5 447C61.402 440.252 60.4181 435.41 78.5 382.5C93.3733 338.979 95.9999 321.103 122.5 331.002C140.322 337.659 140.807 350.527 125.87 389.425Z";
+let undoStack=[],redoStack=[],sliderOpen=new URLSearchParams(location.search).get('screen')==='8',activePointer=null;
+const maskCanvas=document.createElement('canvas');maskCanvas.width=786;maskCanvas.height=1200;
+const maskContext=maskCanvas.getContext('2d',{willReadFrequently:true});const paintCanvas=document.createElement('canvas');paintCanvas.width=786;paintCanvas.height=1200;const paintContext=paintCanvas.getContext('2d');let maskDirty=true;
+function drawingSnapshot(){return structuredClone({paths:s.paths,strokes:s.strokes||[],exampleArea:!!s.exampleArea,areaSet:!!s.areaSet,damageSelection:s.damageSelection||[],areaPreset:s.areaPreset,damageMarginPx:s.damageMarginPx});}
+function restoreDrawing(snapshot){Object.assign(s,structuredClone(snapshot));if([2,3].includes(s.step))s.step=s.areaSet?3:2;maskDirty=true;publish();render();}
+function undoDrawing(){if(!undoStack.length)return;redoStack.push(drawingSnapshot());restoreDrawing(undoStack.pop());}
+function redoDrawing(){if(!redoStack.length)return;undoStack.push(drawingSnapshot());restoreDrawing(redoStack.pop());}
+function recordDrawing(){undoStack.push(drawingSnapshot());if(undoStack.length>80)undoStack.shift();redoStack=[];}
+function syncDrawingTools(svg){
+ for(const [id,index,enabled] of [['undo',4,undoStack.length>0],['redo',5,redoStack.length>0]]){const button=document.querySelector('#'+id);button.disabled=!enabled;const group=svg.querySelector(`[filter^="url(#filter${index}_d"]`);const paths=group?.querySelectorAll('path');if(paths?.length)paths[paths.length-1].setAttribute('opacity',enabled?'1':'.35');}
+ for(const [id,index,x,selected]of[['pen',6,287,!eraser],['erase',8,335,eraser]]){const b=document.querySelector('#'+id);b.setAttribute('aria-pressed',String(selected));const group=svg.querySelector(`[filter^="url(#filter${index}_d"]`);if(group&&selected){const ring=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [key,value]of Object.entries({x,y:74,width:44,height:44,rx:20,fill:'#FFFCF7',stroke:'#EAE2D5','stroke-width':2}))ring.setAttribute(key,value);group.prepend(ring);group.querySelector('[fill-opacity]')?.setAttribute('fill-opacity','1');}}
+ thicknessGroup=svg.querySelector('[filter^="url(#filter2_d"]');thicknessCircle=thicknessGroup?.querySelector('circle');if(thicknessGroup){thicknessGroup.removeAttribute('transform');thicknessGroup.style.transform=thicknessCarry||`translateX(${sliderOpen?40:0}px)`;thicknessGroup.classList.add('thickness-visual');if(thicknessCarry)thicknessGroup.getBoundingClientRect();}syncThickness();
+ const collapsed=document.querySelector('#thickness-toggle'),slider=document.querySelector('#thickness');const openThickness=()=>{sliderOpen=true;syncThickness();};collapsed.onpointerdown=e=>{if(e.button>0)return;e.preventDefault();openThickness();slider.setPointerCapture(e.pointerId);};collapsed.onclick=e=>{if(e.detail===0){openThickness();slider.focus();}};
+ function setFromPointer(e){const r=document.querySelector('.shell').getBoundingClientRect(),y=(e.clientY-r.top)*852/r.height;s.brushSize=64**Math.max(0,Math.min(1,(554-y)/402));syncThickness();}
+ slider.onpointerdown=e=>{e.preventDefault();e.stopPropagation();slider.setPointerCapture(e.pointerId);setFromPointer(e);};slider.onpointermove=e=>{if(slider.hasPointerCapture(e.pointerId))setFromPointer(e);};slider.onpointerup=e=>{if(slider.hasPointerCapture(e.pointerId))slider.releasePointerCapture(e.pointerId);sliderOpen=false;syncThickness();publish();};slider.onpointercancel=()=>{sliderOpen=false;syncThickness();publish();};slider.onkeydown=e=>{if(['ArrowUp','ArrowRight','ArrowDown','ArrowLeft','Home','End','Escape'].includes(e.key)){e.preventDefault();if(e.key==='Escape')sliderOpen=false;else if(e.key==='Home')s.brushSize=1;else if(e.key==='End')s.brushSize=64;else s.brushSize=Math.max(1,Math.min(64,s.brushSize+(['ArrowUp','ArrowRight'].includes(e.key)?2:-2)));syncThickness();publish();}};
+}
+let thicknessGroup=null,thicknessCircle=null,thicknessCarry=null;
+function syncThickness(){if(thicknessGroup)thicknessGroup.style.transform=`translateX(${sliderOpen?40:0}px)`;thicknessCircle?.setAttribute('cy',String(554-Math.log(Math.max(1,s.brushSize))/Math.log(64)*402));const slider=document.querySelector('#thickness'),toggle=document.querySelector('#thickness-toggle');if(slider){slider.hidden=!sliderOpen;slider.setAttribute('aria-valuenow',String(Math.round(s.brushSize)));slider.setAttribute('aria-valuetext',Math.round(s.brushSize)+' pixels');}if(toggle)toggle.hidden=sliderOpen;}
+function bind(){
+ canvas=document.querySelector('#view');ctx=canvas.getContext('2d');canvas.width=786;canvas.height=1200;if(mode==='projector')return;
+ const point=e=>{const r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))];};
+ canvas.onpointerdown=e=>{if(s.step!==2||activePointer!==null||e.button>0)return;e.preventDefault();sliderOpen=false;syncThickness();canvas.setPointerCapture(e.pointerId);activePointer=e.pointerId;drawing=true;current=[point(e)];maskDirty=true;};
+ canvas.onpointermove=e=>{if(drawing&&e.pointerId===activePointer){for(const p of e.getCoalescedEvents?.()||[e])current.push(point(p));maskDirty=true;}};
+ canvas.onpointerup=e=>{if(!drawing||e.pointerId!==activePointer)return;current.push(point(e));recordDrawing();s.areaPreset=null;if(s.step===3){s.step=2;s.areaSet=false;}s.strokes??=[];s.strokes.push({tool:eraser?'eraser':'brush',width:s.brushSize,points:current,closed:false});current=[];drawing=false;activePointer=null;maskDirty=true;publish();render();};
+ canvas.onpointercancel=e=>{if(e.pointerId!==activePointer)return;current=[];drawing=false;activePointer=null;maskDirty=true;};canvas.onlostpointercapture=canvas.onpointercancel;
+}
+function contourArea(points){return Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)/2)*393*600;}
+function strokeMask(c,stroke,filled=false){const points=stroke.points;if(!points.length)return;c.save();c.globalCompositeOperation=stroke.tool==='eraser'?'destination-out':'source-over';c.strokeStyle=c.fillStyle='#fff';c.lineWidth=stroke.width*2;c.lineJoin=c.lineCap='round';c.beginPath();points.forEach((p,i)=>i?c.lineTo(p[0]*786,p[1]*1200):c.moveTo(p[0]*786,p[1]*1200));if(filled&&stroke.tool!=='eraser'&&points.length>=3&&contourArea(points)>24){c.closePath();c.fill();}else if(points.every(p=>p[0]===points[0][0]&&p[1]===points[0][1])){c.beginPath();c.arc(points[0][0]*786,points[0][1]*1200,stroke.width,0,Math.PI*2);c.fill();}else c.stroke();c.restore();}
+function updateDrawingMask(){if(!maskDirty)return;const c=maskContext;c.clearRect(0,0,786,1200);c.fillStyle=c.strokeStyle='#fff';const filled=!!s.areaSet;if(filled&&s.damageSelection?.length&&damageProfile){for(const region of damageProfile.regions){if(!s.damageSelection.includes(region.id))continue;shape(c,region.points,786,1200);c.fill();c.lineWidth=(s.damageMarginPx??damageProfile.margin.cssPixels)*4;c.lineJoin=c.lineCap='round';c.stroke();}for(const stroke of s.strokes||[])if(stroke.tool==='eraser')strokeMask(c,stroke,true);if(drawing&&eraser&&current.length)strokeMask(c,{tool:'eraser',width:s.brushSize,points:current},false);maskDirty=false;return;}if(s.exampleArea){c.save();c.scale(2,2);c.translate(0,-60);if(filled)c.fill(new Path2D(EXAMPLE_AREA));else{c.lineWidth=s.brushSize;c.lineJoin=c.lineCap='round';c.stroke(new Path2D(EXAMPLE_AREA));}c.restore();}for(const p of s.paths){shape(c,p,786,1200);if(filled)c.fill();else{c.lineWidth=s.brushSize*2;c.lineJoin=c.lineCap='round';c.stroke();}}for(const stroke of s.strokes||[])strokeMask(c,stroke,filled);if(drawing&&current.length)strokeMask(c,{tool:eraser?'eraser':'brush',width:s.brushSize,points:current},false);maskDirty=false;}
+function setMendingArea(){
+ if(!hasMendingArea()||(!s.exampleArea&&!s.paths.length&&!(s.strokes||[]).some(stroke=>stroke.tool==='brush'&&stroke.points.length>=3&&contourArea(stroke.points)>24))){toast('Draw around the area you’d like to mend.');return;}
+ s.damageSelection=[];s.areaSet=true;maskDirty=true;if(!hasMendingArea()){s.areaSet=false;maskDirty=true;toast('Draw around the area you’d like to mend.');return;}
+ sliderOpen=false;s.step=3;publish();render();
+}
+// Match only the current fixed reference photo; this is a registered map, not an AI detector.
+function matchReferenceDamage(mask,regions){const selected=[];const {width:w,height:h,data}=mask;for(const region of regions){const p=region.points,minX=Math.max(0,Math.floor(Math.min(...p.map(v=>v[0]))*w)),maxX=Math.min(w-1,Math.ceil(Math.max(...p.map(v=>v[0]))*w)),minY=Math.max(0,Math.floor(Math.min(...p.map(v=>v[1]))*h)),maxY=Math.min(h-1,Math.ceil(Math.max(...p.map(v=>v[1]))*h));let samples=0,hits=0;for(let y=minY;y<=maxY;y+=2)for(let x=minX;x<=maxX;x+=2){if(inside([(x+.5)/w,(y+.5)/h],p)){samples++;if(data[(y*w+x)*4+3]>0)hits++;}}if(samples&&hits/samples>=.2)selected.push(region.id);}return selected;}
+function hasMendingArea(){updateDrawingMask();const data=maskContext.getImageData(0,0,786,1200).data;for(let i=3;i<data.length;i+=4)if(data[i]>0)return true;return false;}
+function inside(p,poly){let hit=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if(((a[1]>p[1])!==(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]))hit=!hit;}return hit;}
+function shape(c,p,w,h){c.beginPath();p.forEach((v,i)=>i?c.lineTo(v[0]*w,v[1]*h):c.moveTo(v[0]*w,v[1]*h));c.closePath();}
+let tileKey='',tileImage=null,tileTask=null;
+// Preserve Figma stitch geometry and shade it using the selected thread color.
+const tileSources=new Map();
+function textureThreads(svg,color){
+ const ns='http://www.w3.org/2000/svg';
+ const make=(tag,attrs)=>{const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el;};
+ const defs=make('defs',{});
+ const fiber=make('pattern',{id:'thread-fibers',width:1.35,height:1.35,patternUnits:'userSpaceOnUse',patternTransform:'rotate(38)'});
+ fiber.append(make('path',{d:'M0 .2H1.35',stroke:'#FFFFFF','stroke-opacity':'.38','stroke-width':'.16'}),make('path',{d:'M0 .8H1.35',stroke:'#15232B','stroke-opacity':'.25','stroke-width':'.12'}));
+ defs.append(fiber);svg.prepend(defs);
+ const threads=[...svg.querySelectorAll('path[stroke="#FFFCF7"],path[stroke="#A18D76"]')];
+ for(const original of threads){
+  const width=Math.max(.55,Number(original.getAttribute('stroke-width')||.48)*1.65);
+  const group=make('g',{'data-thread':'textured'});
+  const layer=(stroke,w,opacity,transform)=>{const el=original.cloneNode(false);el.setAttribute('stroke',stroke);el.setAttribute('stroke-width',w);el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');el.setAttribute('fill','none');if(opacity)el.setAttribute('opacity',opacity);if(transform)el.setAttribute('transform',transform);return el;};
+  group.append(layer('#0D1720',width+.28,.32,'translate(0 .24)'),layer(color||original.getAttribute('stroke'),width),layer('#FFFFFF',width*.24,.43,'translate(-.12 -.12)'),layer('url(#thread-fibers)',width*.9));
+  original.replaceWith(group);
+ }
+}
+function updateProjectionTile(){
+ const key=[s.patch,s.pattern,s.color].join(':');
+ if(key===tileKey&&tileTask)return tileTask;
+ tileTask=buildProjectionTile();return tileTask;
+}
+async function buildProjectionTile(){
+ if(!frameReady||!Number.isInteger(s.pattern)){tileKey='';tileImage=null;return;}
+ const selection={patch:s.patch,pattern:s.pattern,color:s.color};
+ const key=[selection.patch,selection.pattern,selection.color].join(':');if(key===tileKey)return;tileKey=key;
+ try{
+  if(!tileSources.has(selection.pattern))tileSources.set(selection.pattern,fetch('/assets/figma/pattern-tile-'+selection.pattern+'.svg').then(r=>{if(!r.ok)throw new Error('Pattern unavailable');return r.text();}));
+  const file=await tileSources.get(selection.pattern);if(tileKey!==key)return;
+  const doc=new DOMParser().parseFromString(file,'image/svg+xml'),svg=doc.documentElement;
+  const fabric=svg.querySelector('[data-fabric]');
+  // Picker silhouettes must not leave holes in the repeating projected fabric.
+  const [x,y,w,h]=svg.getAttribute('viewBox').split(/\s+/).map(Number);
+  if(fabric){fabric.setAttribute('d',`M${x} ${y}h${w}v${h}h-${w}Z`);fabric.setAttribute('fill',Number.isInteger(selection.patch)?patches[selection.patch]:'none');}
+  svg.querySelectorAll('g[mask]').forEach(g=>g.removeAttribute('mask'));
+  textureThreads(svg,Number.isInteger(selection.color)?colors[selection.color]:'#FFFCF7');
+  svg.setAttribute('width','256');svg.setAttribute('height','256');
+  const image=new Image();
+  await new Promise((resolve,reject)=>{
+   image.onload=()=>{if(tileKey===key)tileImage=image;resolve();};
+   image.onerror=()=>reject(new Error('Pattern image unavailable'));
+   image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(doc));
+  });
+ }catch(error){tileSources.delete(selection.pattern);if(tileKey===key){tileKey='';toast('Could not load the stitch pattern.');}}
+}
+function scene(c,w,h,project=false,includePhoto=false,blackOutput=false){
+ c.clearRect(0,0,w,h);
+ if(project||blackOutput){c.fillStyle='black';c.fillRect(0,0,w,h);}else{
+  const source=s.source==='local'&&video.readyState>=2?video:s.source==='remote'&&remote&&Date.now()-remoteAt<3500?remote:null;
+  if(source&&(source.complete||source.readyState>=2)){const sw=source.videoWidth||source.naturalWidth,sh=source.videoHeight||source.naturalHeight;if(sw){const k=Math.max(w/sw,h/sh);c.drawImage(source,(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k);}}
+  else{c.fillStyle='#171918';c.fillRect(0,0,w,h);c.fillStyle='#FFFCF7';c.font='24px sans-serif';c.textAlign='center';c.fillText('Waiting for station camera…',w/2,h/2);}
+ }
+ // Keep projection blank until a confirmed area reaches the customization screens.
+ if(project&&(s.step<4||!s.areaSet))return;
+ c.save();if(project){c.translate(w/2+s.cal.x*w,h/2+s.cal.y*h);c.scale(s.cal.scale,s.cal.scale);c.translate(-w/2,-h/2);}
+ if(s.step>=2&&(project||blackOutput||[2,3].includes(s.step))){
+  updateDrawingMask();if((project||blackOutput)&&s.step>=4)updateProjectionTile();
+  const layer=paintContext;layer.clearRect(0,0,786,1200);layer.globalCompositeOperation='source-over';
+  if(s.step<4)layer.fillStyle='#FF6B43';else if(Number.isInteger(s.pattern)&&tileImage){const pattern=layer.createPattern(tileImage,'repeat');pattern.setTransform(new DOMMatrix().scale(.5));layer.fillStyle=pattern;}else layer.fillStyle=Number.isInteger(s.patch)?patches[s.patch]:Number.isInteger(s.color)?colors[s.color]:'#FF6B43';
+  layer.fillRect(0,0,786,1200);layer.globalCompositeOperation='destination-in';layer.drawImage(maskCanvas,0,0);layer.globalCompositeOperation='source-over';c.globalAlpha=s.step<4||![s.color,s.pattern,s.patch].some(Number.isInteger)?.5:1;c.drawImage(paintCanvas,0,0,w,h);c.globalAlpha=1;
+ }
+ c.restore();
+}
+function loop(){if(canvas?.isConnected){scene(ctx,canvas.width,canvas.height,mode==='projector');if(mode==='projector')warp();}requestAnimationFrame(loop);}loop();
+async function capture(){await frameAssets;await updateProjectionTile();const c=document.createElement('canvas');c.width=786;c.height=1200;scene(c.getContext('2d'),786,1200,false,false,true);return c.toDataURL('image/png');}
+async function save(){let blob=await(await fetch(resultURL)).blob(),f=new File([blob],'mendy-reference.png',{type:'image/png'});if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f],title:'My Mendy reference'});return;}catch(e){if(e.name==='AbortError')return;}}let a=document.createElement('a');a.download='mendy-reference.png';a.href=resultURL;a.click();toast('Reference downloaded. Save it to Photos.');}
+function print(){if(s.source==='remote'){fetch(resultURL).then(r=>r.blob()).then(blob=>fetch('/reference',{method:'POST',body:blob})).then(r=>{if(!r.ok)throw Error();toast('Reference sent to the connected camera station for printing.');}).catch(()=>toast('Could not send the reference. Check the station connection.'));}else printImage(resultURL);}
+function printImage(url){let im=document.querySelector('#print-image');if(!im){im=document.createElement('img');im.id='print-image';document.body.append(im);}im.src=url;if(im.complete)window.print();else im.onload=()=>window.print();}
+async function camera(id){if(!navigator.mediaDevices?.getUserMedia){toast('Open the camera station on the computer at localhost:4173.');return false;}try{let next=await navigator.mediaDevices.getUserMedia({video:id?{deviceId:{exact:id}}:{facingMode:'environment'},audio:false});stream?.getTracks().forEach(t=>t.stop());stream=next;video.srcObject=stream;await video.play();return true;}catch{toast('Camera unavailable. Allow camera access and check the USB cable.');return false;}}
+function applyAreaPreset(id){
+ if(!damageProfile)return false;
+ const presets=id==='all'?damageProfile.presets:damageProfile.presets.filter(p=>p.id===id);
+ if(!presets.length)return false;
+ const ids=[...new Set(presets.flatMap(p=>p.regionIds))];
+ s.paths=damageProfile.regions.filter(r=>ids.includes(r.id)).map(r=>structuredClone(r.points));
+ s.strokes=[];s.damageSelection=ids;s.damageMarginPx=damageProfile.margin.cssPixels;
+ s.areaPreset=id;s.exampleArea=false;s.areaSet=true;s.step=4;
+ undoStack=[];redoStack=[];maskDirty=true;resultURL='';return true;
+}
+function presetButtons(){
+ return (damageProfile?.presets||[]).map(p=>`<button class="area-preset" data-area-preset="${p.id}" aria-pressed="${s.areaPreset===p.id}"><span>${p.labelKo}</span><strong>${p.sizeCm.length} × ${p.sizeCm.width} cm</strong></button>`).join('')+`<button class="area-preset all-areas" data-area-preset="all" aria-pressed="${s.areaPreset==='all'}"><span>세 영역 함께 보기</span><strong>All 3 areas</strong></button>`;
+}
+function bindPresetButtons(root){
+ root.querySelectorAll('[data-area-preset]').forEach(button=>button.onclick=()=>{
+  if(!applyAreaPreset(button.dataset.areaPreset))return;
+  publish();render();
+ });
+}
+function renderSetup(){
+ app.innerHTML=`<section class="station preset-station"><h1>Studio setup</h1><p><a href="/">Phone interface</a> · <a href="/?mode=camera">Camera station</a> · <a href="/?mode=projector" target="_blank" rel="noopener">Projector output</a></p><h2>수선 영역 프리셋</h2><p>미리 지정한 세 영역이에요. 카메라 구도에 맞춰 사용하고, 영역을 누르면 현재 실 색·패턴·패치 색으로 프로젝터 화면에 반영돼요.</p><div class="area-presets">${presetButtons()}</div><p class="preset-note">크기는 제공한 실측값(길이 × 너비)이에요. 실제 투사 크기는 프로젝터 정렬 후 확인해주세요.</p><p><a id="preset-preview" href="/?preset=${s.areaPreset||'all'}&screen=3&color=${s.color}&pattern=${s.pattern}&patch=${s.patch}">선택 영역 확인하고 색·패턴 고르기 →</a></p><button class="action" id="configure">Connections</button></section>`;
+ bindPresetButtons(app);document.querySelector('#configure').onclick=settings;
+}
+function settings(){let el=document.createElement('div');el.className='settings';el.innerHTML=`<section class="dialog" role="dialog" aria-modal="true" aria-label="Studio settings"><h2>Your mending studio</h2><p>Use the fixed camera connected to your computer. Open the phone interface on the same Wi-Fi.</p><button id="local">Use this device’s camera</button><button id="remote">Use station camera feed</button><button id="sample">Add a demo mending area</button><p><a href="/?mode=camera" target="_blank" rel="noopener">Open camera station</a> · <a href="/?mode=projector" target="_blank" rel="noopener">Open projector output</a></p><p>Move projector output to the projector display, enter fullscreen, then adjust the position and scale. Keep the camera and garment fixed.</p>${mode==='projector'?`<label>Horizontal<input id="cx" type="range" min="-0.5" max="0.5" step="0.005" value="${s.cal.x}"></label><label>Vertical<input id="cy" type="range" min="-0.5" max="0.5" step="0.005" value="${s.cal.y}"></label><label>Scale<input id="cs" type="range" min="0.2" max="2" step="0.01" value="${s.cal.scale}"></label>`:''}${mode==='projector'?'<div id="corners-settings"></div>':''}<button id="close" class="primary">Done</button></section>`;app.append(el);el.querySelector('#close').onclick=()=>el.remove();el.onclick=e=>{if(e.target===el)el.remove();};el.querySelector('#local').onclick=async()=>{if(await camera()){s.source='local';publish();render();}};el.querySelector('#remote').onclick=()=>{s.source='remote';publish();render();};el.querySelector('#sample').onclick=()=>{s.paths.push(Array.from({length:40},(_,i)=>{let a=i/40*Math.PI*2;return [.3+.065*Math.cos(a),.49+.095*Math.sin(a)];}));s.exampleArea=false;maskDirty=true;s.step=3;publish();if(mode==='setup')location.href='/?screen=3';else render();};if(mode==='projector')for(const [id,key]of[['cx','x'],['cy','y'],['cs','scale']])el.querySelector('#'+id).oninput=e=>{s.cal[key]=+e.target.value;publish();};if(mode==='projector'){const box=el.querySelector('#corners-settings');box.innerHTML='<p>Perspective alignment — match the four corners of the camera frame to the same positions on the rack.</p><button id="grid-toggle">Toggle alignment grid</button>'+['Top left','Top right','Bottom right','Bottom left'].map((name,i)=>`<label>${name} X<input type="range" data-corner="${i}" data-axis="0" min="0" max="1" step="0.002" value="${(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]])[i][0]}"></label><label>${name} Y<input type="range" data-corner="${i}" data-axis="1" min="0" max="1" step="0.002" value="${(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]])[i][1]}"></label>`).join('');box.querySelector('#grid-toggle').onclick=()=>{alignment=!alignment;};box.querySelectorAll('[data-corner]').forEach(e=>e.oninput=()=>{s.cal.corners??=[[0,0],[1,0],[1,1],[0,1]];s.cal.corners[+e.dataset.corner][+e.dataset.axis]=+e.value;publish();});}if(damageProfile){const presets=document.createElement('div');presets.innerHTML='<h3>수선 영역 프리셋</h3>'+presetButtons();el.querySelector('#sample').after(presets);bindPresetButtons(presets);}el.querySelector('#close').focus();el.onkeydown=e=>{if(e.key==='Escape')el.remove();};}
+function station(){app.innerHTML='<section class="station"><span class="brand">mendy / camera station</span><h1>A closer look at your garment.</h1><p>Connect the fixed camera above the projector via USB. Start the feed. The phone interface connects to the station camera automatically.</p><video id="station-video" autoplay muted playsinline></video><button id="start" class="action primary">Start station camera</button><select id="devices" aria-label="Station camera" hidden></select><button id="stop" class="action">Stop camera</button><p id="phone-url"></p><button id="print-reference" class="action">Print reference from phone</button><p id="status" role="status">Camera is off. Frames stay on this server.</p><p><a href="/">Phone interface</a> · <a href="/?mode=projector" target="_blank">Projector output</a></p></section>';fetch('/info').then(r=>r.json()).then(info=>{document.querySelector('#phone-url').textContent='Open on your phone: '+info.phoneUrls.join(' or ');});document.querySelector('#print-reference').onclick=async()=>{const r=await fetch('/reference');if(!r.ok){toast('Send a reference from the phone’s Print screen first.');return;}const url=URL.createObjectURL(await r.blob());printImage(url);};document.querySelector('#start').onclick=async()=>{if(await camera()){document.querySelector('#station-video').srcObject=stream;document.querySelector('#status').textContent='Camera is live. Keep this page open.';s.source='remote';publish();let ds=await navigator.mediaDevices.enumerateDevices(),sel=document.querySelector('#devices');sel.hidden=false;sel.replaceChildren(...ds.filter(d=>d.kind==='videoinput').map(d=>{let o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label;return o;}));sel.value=stream.getVideoTracks()[0].getSettings().deviceId;sel.onchange=async()=>{if(await camera(sel.value))document.querySelector('#station-video').srcObject=stream;};}};document.querySelector('#stop').onclick=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;document.querySelector('#station-video').srcObject=null;document.querySelector('#status').textContent='Camera is off.';};}
+const fc=document.createElement('canvas');fc.width=393;fc.height=600;setInterval(async()=>{if(busy)return;if(mode==='camera'&&stream&&video.readyState>=2){busy=true;let c=fc.getContext('2d'),k=Math.max(393/video.videoWidth,600/video.videoHeight);c.drawImage(video,(393-video.videoWidth*k)/2,(600-video.videoHeight*k)/2,video.videoWidth*k,video.videoHeight*k);fc.toBlob(async b=>{try{await fetch('/frame',{method:'POST',body:b});}catch{}finally{busy=false;}},'image/jpeg',.8);}else if(s.source==='remote'&&mode!=='camera'&&mode!=='projector'){busy=true;try{let r=await fetch('/frame');if(r.ok){let b=await r.blob(),url=URL.createObjectURL(b),im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=url;});remote=im;remoteAt=Date.now();URL.revokeObjectURL(url);}}catch{}finally{busy=false;}}},150);
+window.addEventListener('beforeunload',()=>stream?.getTracks().forEach(t=>t.stop()));setTimeout(render,0);
+
+let alignment=false;
+function warp(){const w=innerWidth,h=innerHeight,pts=(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]]).map(p=>[p[0]*w,p[1]*h]),src=[[0,0],[w,0],[w,h],[0,h]],a=[];for(let i=0;i<4;i++){const [x,y]=src[i],[u,v]=pts[i];a.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v]);}for(let j=0;j<8;j++){let k=j;for(let i=j+1;i<8;i++)if(Math.abs(a[i][j])>Math.abs(a[k][j]))k=i;[a[j],a[k]]=[a[k],a[j]];if(Math.abs(a[j][j])<1e-8)return;const d=a[j][j];for(let n=j;n<9;n++)a[j][n]/=d;for(let i=0;i<8;i++)if(i!==j){const z=a[i][j];for(let n=j;n<9;n++)a[i][n]-=z*a[j][n];}}const q=a.map(r=>r[8]);canvas.style.transformOrigin='0 0';canvas.style.transform=`matrix3d(${q[0]},${q[3]},0,${q[6]},${q[1]},${q[4]},0,${q[7]},0,0,1,0,${q[2]},${q[5]},0,1)`;if(alignment&&s.step>=4&&s.areaSet){ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeRect(2,2,782,1196);for(let i=1;i<8;i++){ctx.beginPath();ctx.moveTo(i*786/8,0);ctx.lineTo(i*786/8,1200);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*1200/8);ctx.lineTo(786,i*1200/8);ctx.stroke();}}}
