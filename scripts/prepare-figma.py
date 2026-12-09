@@ -17,6 +17,9 @@ for name in ['tutorial','alignment','draw','drawn','area','color','pattern','pat
  # Deduplicate the exact embedded JPEG. Keep Figma's image transform unchanged.
  for image in root.iter('{'+SVG+'}image'):
   href=image.get('{'+XL+'}href','')
+  if name=='tutorial' and image.get('id')=='image0_2972_5814':
+   image.set('{'+XL+'}href','/assets/figma/tutorial.gif')
+   continue
   if href.startswith('data:'):
    header,b64=href.split(',',1);data=base64.b64decode(b64)
    ext='jpg' if 'jpeg' in header else 'png'
