@@ -93,9 +93,9 @@ function render(){
  if(s.step===2){document.querySelector('#undo').onclick=undoDrawing;document.querySelector('#redo').onclick=redoDrawing;document.querySelector('#pen').onclick=()=>{eraser=false;render();};document.querySelector('#erase').onclick=()=>{eraser=true;render();};syncDrawingTools(svg);}
  document.querySelector('#set-area')?.addEventListener('click',setMendingArea);
  const back=document.querySelector('#back');if(back)back.onclick=()=>{if(s.step>0){if(s.step===3){s.savedShape=null;s.areaSet=false;maskDirty=true;}s.step--;publish();render();}};
- const next=document.querySelector('#next');if(next)next.onclick=async()=>{if([2,3].includes(s.step)&&!hasMendingArea()){toast('Mark around the area you’d like to mend.');return;}if(s.step>=4&&s.step<=6){resultURL=await capture();s.step=7;publish();render();return;}if(s.step===7){s.color=0;s.pattern=0;s.patch=0;tileImage=null;tileKey='';s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;undoStack=[];redoStack=[];maskDirty=true;s.step=0;s.savedShape=null;}else s.step++;publish();render();};
+ const next=document.querySelector('#next');if(next)next.onclick=async()=>{if([2,3].includes(s.step)&&!hasMendingArea()){toast('Mark around the area you’d like to mend.');return;}if(s.step>=4&&s.step<=6){finishCustomization();return;}if(s.step===7){s.color=0;s.pattern=0;s.patch=0;tileImage=null;tileKey='';s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;undoStack=[];redoStack=[];maskDirty=true;s.step=0;s.savedShape=null;}else s.step++;publish();render();};
  if(s.step>=4&&s.step<=6){const key=s.step===4?'color':s.step===5?'pattern':'patch';svg.querySelectorAll('[data-swatch]').forEach(el=>{const selected=+el.dataset.swatch===s[key];el.setAttribute('stroke',selected?'#FF6B43':'#C8BDAA');el.setAttribute('stroke-width',selected?'4':'1');});const count=originalPalettes[key].length;for(let i=0;i<count;i++){const b=document.querySelector('#swatch-'+i);b.setAttribute('aria-pressed',String(s[key]===i));b.onclick=()=>{s[key]=i;publish();render();};}for(let i=4;i<=6;i++){const b=document.querySelector('#tab-'+i);b.setAttribute('aria-pressed',String(s.step===i));b.onclick=()=>{s.step=i;publish();render();};}}
- if(s.step===7){if(!resultURL&&s.savedShape){capture().then(url=>{if(s.step===7&&version===paintVersion){resultURL=url;render();}});}if(resultURL){const image=document.createElementNS('http://www.w3.org/2000/svg','image');image.setAttribute('href',resultURL);image.setAttribute('data-result','true');image.setAttribute('x','32');image.setAttribute('y','32');image.setAttribute('width','329');image.setAttribute('height','503.044');photo.after(image);canvas=null;}document.querySelector('#save').onclick=async()=>{resultURL=resultURL||await capture();save();};// Physical-size pattern printing will be connected later.
+ if(s.step===7){if(resultURL){const image=document.createElementNS('http://www.w3.org/2000/svg','image');image.setAttribute('href',resultURL);image.setAttribute('data-result','true');image.setAttribute('x','32');image.setAttribute('y','32');image.setAttribute('width','329');image.setAttribute('height','503.044');photo.after(image);canvas=null;}document.querySelector('#save').onclick=async()=>{try{resultURL=resultURL||await capture();save();}catch{toast('Could not prepare the image. Tap Save Image to try again.');}};// Physical-size pattern printing will be connected later.
  const printArtwork=svg.querySelector('[data-layout-footer]>g');
  if(printArtwork){const originalLabel=printArtwork.lastElementChild;if(originalLabel?.tagName.toLowerCase()==='path')originalLabel.remove();const label=document.createElementNS('http://www.w3.org/2000/svg','text');label.setAttribute('x','196.5');label.setAttribute('y','738');label.setAttribute('text-anchor','middle');label.setAttribute('fill','#FFFCF7');label.style.cssText="font:600 18px 'DM Sans',sans-serif";label.textContent='Print the Pattern';printArtwork.append(label);}}
  fitFrame();
@@ -407,7 +407,24 @@ function scene(c,w,h,project=false,includePhoto=false,blackOutput=false){
  c.restore();
 }
 function loop(){if(canvas?.isConnected&&!(mode==='projector'&&drawCalibrationLight())){if(mode!=='projector'&&s.step>=1&&s.step<=3){scene(canonicalContext,786,1200,false);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(canonicalView,0,cameraViewport.top*2,786,cameraViewport.height*2,0,0,canvas.width,canvas.height);}else scene(ctx,canvas.width,canvas.height,mode==='projector');if(mode==='projector')warp();}if(mode==='projector')renderProjectorHandUI();requestAnimationFrame(loop);}loop();
-async function capture(){await frameAssets;await updateProjectionTile();const c=document.createElement('canvas');c.width=786;c.height=1200;scene(c.getContext('2d'),786,1200,false,false,true);return c.toDataURL('image/png');}
+// Navigation must not depend on SVG decoding or canvas export on the phone.
+let resultGeneration=0;
+async function finishCustomization(){
+ const generation=++resultGeneration;
+ resultURL='';s.step=7;publish();render();
+ try{
+  const url=await capture();
+  if(s.step===7&&generation===resultGeneration){resultURL=url;render();}
+ }catch{
+  tileKey='';tileTask=null;
+  if(s.step===7&&generation===resultGeneration)toast('Could not prepare the image. Tap Save Image to try again.');
+ }
+}
+function withImageDeadline(task){
+ let timer;
+ return Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Image preparation timed out')),8000);})]).finally(()=>clearTimeout(timer));
+}
+async function capture(){await withImageDeadline(Promise.all([frameAssets,updateProjectionTile()]));const c=document.createElement('canvas');c.width=786;c.height=1200;scene(c.getContext('2d'),786,1200,false,false,true);return c.toDataURL('image/png');}
 async function save(){let blob=await(await fetch(resultURL)).blob(),f=new File([blob],'mendy-reference.png',{type:'image/png'});if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f],title:'My Mendy reference'});return;}catch(e){if(e.name==='AbortError')return;}}let a=document.createElement('a');a.download='mendy-reference.png';a.href=resultURL;a.click();toast('Reference downloaded. Save it to Photos.');}
 function print(){if(s.source==='remote'){fetch(resultURL).then(r=>r.blob()).then(blob=>fetch('/reference',{method:'POST',body:blob})).then(r=>{if(!r.ok)throw Error();toast('Reference sent to the connected camera station for printing.');}).catch(()=>toast('Could not send the reference. Check the station connection.'));}else printImage(resultURL);}
 function printImage(url){let im=document.querySelector('#print-image');if(!im){im=document.createElement('img');im.id='print-image';document.body.append(im);}im.src=url;if(im.complete)window.print();else im.onload=()=>window.print();}
