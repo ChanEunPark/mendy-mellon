@@ -262,6 +262,11 @@ function matchReferenceDamage(mask,regions){const selected=[];const {width:w,hei
 function hasMendingArea(){updateDrawingMask();const data=maskContext.getImageData(0,0,786,1200).data;for(let i=3;i<data.length;i+=4)if(data[i]>0)return true;return false;}
 function inside(p,poly){let hit=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if(((a[1]>p[1])!==(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]))hit=!hit;}return hit;}
 function shape(c,p,w,h){c.beginPath();p.forEach((v,i)=>i?c.lineTo(v[0]*w,v[1]*h):c.moveTo(v[0]*w,v[1]*h));c.closePath();}
+// Separate masks keep stitch overflow independent from the patch fabric.
+const projectedArea=document.createElement('canvas'),stitchMask=document.createElement('canvas'),stitchPaint=document.createElement('canvas');
+for(const surface of [projectedArea,stitchMask,stitchPaint]){surface.width=786;surface.height=1200;}
+const projectedAreaContext=projectedArea.getContext('2d'),stitchMaskContext=stitchMask.getContext('2d'),stitchPaintContext=stitchPaint.getContext('2d');
+let stitchMaskKey='';
 let tileKey='',tileImage=null,tileTask=null;
 // Preserve Figma stitch geometry and shade it using the selected thread color.
 const tileSources=new Map();
@@ -339,7 +344,7 @@ async function buildProjectionTile(){
   const fabric=svg.querySelector('[data-fabric]');
   // Picker silhouettes must not leave holes in the repeating projected fabric.
   const [x,y,w,h]=svg.getAttribute('viewBox').split(/\s+/).map(Number);
-  if(fabric){fabric.setAttribute('d',`M${x} ${y}h${w}v${h}h-${w}Z`);fabric.setAttribute('fill',Number.isInteger(selection.patch)?patches[selection.patch]:'none');}
+  if(fabric){fabric.setAttribute('d',`M${x} ${y}h${w}v${h}h-${w}Z`);fabric.setAttribute('fill','none');}
   svg.querySelectorAll('g[mask]').forEach(g=>g.removeAttribute('mask'));
   textureThreads(svg,Number.isInteger(selection.color)?colors[selection.color]:'#FFFCF7');
   setRepeatWindow(svg,selection.pattern);
@@ -363,12 +368,30 @@ function scene(c,w,h,project=false,includePhoto=false,blackOutput=false){
  c.save();if(project){c.translate(w/2+s.cal.x*w,h/2+s.cal.y*h);c.scale(s.cal.scale,s.cal.scale);c.translate(-w/2,-h/2);}
  if(s.step>=2&&(project||blackOutput||[2,3].includes(s.step))){
   updateDrawingMask();if((project||blackOutput)&&s.step>=4)updateProjectionTile();
-  const layer=paintContext;layer.clearRect(0,0,786,1200);layer.globalCompositeOperation='source-over';
-  if(s.step<4)layer.fillStyle='#FF6B43';else if(Number.isInteger(s.pattern)&&tileImage){const pattern=layer.createPattern(tileImage,'repeat');pattern.setTransform(new DOMMatrix().scale(.5));layer.fillStyle=pattern;}else layer.fillStyle=Number.isInteger(s.patch)?patches[s.patch]:Number.isInteger(s.color)?colors[s.color]:'#FF6B43';
-  layer.fillRect(0,0,786,1200);layer.globalCompositeOperation='destination-in';const edit=project&&currentHandPreview();if(!edit&&s.savedShape&&s.areaSet){
+  const layer=paintContext,edit=project&&currentHandPreview();
+  const area=projectedAreaContext;area.clearRect(0,0,786,1200);
+  if(!edit&&s.savedShape&&s.areaSet){
    const [l,r,t,b]=s.savedShape.edges,[x1,x2,y1,y2]=s.savedShape.target;
-   layer.drawImage(maskCanvas,l,t,r-l,b-t,x1,y1,x2-x1,y2-y1);
-  }else layer.drawImage(edit?handMask:maskCanvas,0,0);layer.globalCompositeOperation='source-over';c.globalAlpha=s.step<4||![s.color,s.pattern,s.patch].some(Number.isInteger)?.5:1;c.drawImage(paintCanvas,0,0,w,h);c.globalAlpha=1;if(edit)showHandHandles(c,edit);
+   area.drawImage(maskCanvas,l,t,r-l,b-t,x1,y1,x2-x1,y2-y1);
+  }else area.drawImage(edit?handMask:maskCanvas,0,0);
+  layer.clearRect(0,0,786,1200);layer.globalCompositeOperation='source-over';
+  const stitches=s.step>=4&&Number.isInteger(s.pattern)&&tileImage;
+  layer.fillStyle=s.step<4?'#FF6B43':Number.isInteger(s.patch)?patches[s.patch]:Number.isInteger(s.color)?colors[s.color]:'#FF6B43';
+  layer.fillRect(0,0,786,1200);layer.globalCompositeOperation='destination-in';layer.drawImage(projectedArea,0,0);
+  layer.globalCompositeOperation='source-over';
+  if(stitches){
+   // Keep the fabric silhouette fixed; only the thread extends 6 Figma pixels.
+   const key=JSON.stringify([shapeSelection(s),edit?.target,s.savedShape?.target]);
+   if(stitchMaskKey!==key){
+    stitchMaskKey=key;stitchMaskContext.clearRect(0,0,786,1200);
+    stitchMaskContext.drawImage(projectedArea,0,0);
+    for(let i=0;i<32;i++){const angle=i*Math.PI/16;stitchMaskContext.drawImage(projectedArea,12*Math.cos(angle),12*Math.sin(angle));}
+   }
+   const thread=stitchPaintContext;thread.clearRect(0,0,786,1200);thread.globalCompositeOperation='source-over';
+   const pattern=thread.createPattern(tileImage,'repeat');pattern.setTransform(new DOMMatrix().scale(.5));thread.fillStyle=pattern;thread.fillRect(0,0,786,1200);
+   thread.globalCompositeOperation='destination-in';thread.drawImage(stitchMask,0,0);thread.globalCompositeOperation='source-over';layer.drawImage(stitchPaint,0,0);
+  }
+  c.globalAlpha=s.step<4||![s.color,s.pattern,s.patch].some(Number.isInteger)?.5:1;c.drawImage(paintCanvas,0,0,w,h);c.globalAlpha=1;if(edit)showHandHandles(c,edit);
  }
  if(project&&alignment){
   c.strokeStyle='#fff';

@@ -59,3 +59,10 @@ html.phone-mode,html.phone-mode body{height:100%;overflow:hidden;overscroll-beha
 
 /* Updated alignment copy reserves three lines inside the camera viewport. */
 .camera-instruction--alignment{height:106px;min-height:106px;max-height:106px}
+
+/* Figma 3126:2650 / 2936 / 2948: 393 × 600 inner-board frame. */
+.projector-hand-ui{width:393px;height:600px;overflow:hidden;isolation:isolate}
+.projector-hand-action,.projector-hand-confirm{top:470px}
+.projector-hand-instruction{top:502px;width:361px;height:82px;box-sizing:border-box;padding:16px;gap:20px;white-space:normal}
+.projector-hand-instruction span{text-align:center}
+.projector-hand-indicator{position:absolute;width:36px;height:36px;filter:blur(15px)}

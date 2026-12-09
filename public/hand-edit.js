@@ -19,6 +19,7 @@ function patchHandles(mask){
  return {edges:[left,right+1,top,bottom+1]};
 }
 function reshapePreview(p){
+ p.target=[Math.max(18,Math.min(758,p.target[0])),Math.max(28,Math.min(768,p.target[1])),Math.max(18,Math.min(1172,p.target[2])),Math.max(28,Math.min(1182,p.target[3]))];
  const [left,right,top,bottom]=p.edges;
  const [x1,x2,y1,y2]=p.target;
  handPaint.clearRect(0,0,786,1200);
@@ -46,7 +47,7 @@ function moveHand(p,point,pinched,now=performance.now()){
  if(drag.i===4){
   const [left,right,top,bottom]=drag.bounds;
   let changed=false;
-  for(const [axis,lowEdge,highEdge,minimum,maximum] of [[0,0,1,-left,786-right],[1,2,3,-top,1200-bottom]]){
+  for(const [axis,lowEdge,highEdge,minimum,maximum] of [[0,0,1,18-left,768-right],[1,2,3,18-top,1182-bottom]]){
    drag.filtered[axis]+=(point[axis]-drag.filtered[axis])*0.5;
    const delta=Math.min(maximum,Math.max(minimum,0.8*(drag.filtered[axis]-drag.start[axis])));
    const next=drag.bounds[lowEdge]+delta;
@@ -57,8 +58,8 @@ function moveHand(p,point,pinched,now=performance.now()){
   return;
  }
  const xEdge=drag.i%2,yEdge=drag.i<2?2:3;
- const limits=xEdge===0?[0,p.target[1]-10]:[p.target[0]+10,786];
- const vertical=yEdge===2?[0,p.target[3]-10]:[p.target[2]+10,1200];
+ const limits=xEdge===0?[18,p.target[1]-10]:[p.target[0]+10,768];
+ const vertical=yEdge===2?[18,p.target[3]-10]:[p.target[2]+10,1182];
  let changed=false;
  for(const [axis,edge,[low,high]] of [[0,xEdge,limits],[1,yEdge,vertical]]){
   drag.filtered[axis]+=(point[axis]-drag.filtered[axis])*0.5;
@@ -184,7 +185,7 @@ function projectedActionAt(point){
  if(!point||!projectorHandUI)return null;
  const p=projectedHandPoint(point);if(!p)return null;
  const buttons=projectorHandUI.querySelectorAll?projectorHandUI.querySelectorAll('button'):[projectorHandUI.querySelector('button')];
- const margin=24*Math.min(innerWidth/912,innerHeight/573);
+ const margin=12*Math.min(innerWidth/393,innerHeight/600);
  const candidates=[...buttons].filter(button=>{if(!button||button.disabled)return false;const r=button.getBoundingClientRect();return p[0]>=r.left-margin&&p[0]<=r.right+margin&&p[1]>=r.top-margin&&p[1]<=r.bottom+margin;});
  candidates.sort((a,b)=>{const distance=button=>{const r=button.getBoundingClientRect();return Math.hypot(p[0]-(r.left+r.right)/2,p[1]-(r.top+r.bottom)/2);};return distance(a)-distance(b);});
  return candidates[0]||null;
@@ -233,28 +234,18 @@ function renderProjectorHandUI(){
  if(!visible){if(projectorHandUI)projectorHandUI.hidden=true;if(handIndicator)handIndicator.hidden=true;return;}
  if(!projectorHandUI?.isConnected){projectorHandUI=document.createElement('div');projectorHandUI.className='projector-hand-ui';document.querySelector('.projector').append(projectorHandUI);projectorHandPhase='';}
  projectorHandUI.hidden=false;
- const scale=Math.min(innerWidth/912,innerHeight/573);
- const baseScale=786/912,top=1200-573*baseScale;
- const matrix=new DOMMatrix(getComputedStyle(canvas).transform).scale(innerWidth/786,innerHeight/1200).translate(0,top).scale(baseScale);
+ // The Figma frame is the entire inner ArUco board, not a landscape footer.
+ const matrix=new DOMMatrix(getComputedStyle(canvas).transform).scale(innerWidth/393,innerHeight/600);
  projectorHandUI.style.left='0px';projectorHandUI.style.top='0px';projectorHandUI.style.transform=matrix.toString();
  const p=currentHandPreview(),phase=p?.phase||'idle';
  if(projectorHandPhase!==phase){
   projectorHandPhase=phase;
   const cancel='<button type="button" class="projector-hand-cancel" data-hand-action="cancel">Cancel</button>';
-  projectorHandUI.innerHTML=phase==='adjust'?`<div class="projector-hand-instruction"><span>Pinch corners to resize; center to move.</span>${cancel}</div>`:phase==='confirm'?`<div class="projector-hand-confirm"><button type="button" class="projector-hand-action" data-hand-action="primary">Set Area</button>${cancel}</div>`:`<button type="button" class="projector-hand-action" data-hand-action="primary">Adjust the Area <svg class="projector-hand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12V4a1.5 1.5 0 0 1 3 0v7-3a1.5 1.5 0 0 1 3 0v3-2a1.5 1.5 0 0 1 3 0v3-1a1.5 1.5 0 0 1 3 0v5c0 4-3 6-6 6h-1c-2 0-4-1-5-3l-4-5c-1-2 1-3 2-2l2 2"/><path d="M3 3h3M4.5 1.5v3"/></svg></button>`;
+  projectorHandUI.innerHTML=phase==='adjust'?`<div class="projector-hand-instruction"><span>Pinch a corner and<br>drag to resize.</span>${cancel}</div>`:phase==='confirm'?`<div class="projector-hand-confirm"><button type="button" class="projector-hand-action" data-hand-action="primary">Set Area</button>${cancel}</div>`:`<button type="button" class="projector-hand-action" data-hand-action="primary">Adjust the Area <svg class="projector-hand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12V4a1.5 1.5 0 0 1 3 0v7-3a1.5 1.5 0 0 1 3 0v3-2a1.5 1.5 0 0 1 3 0v3-1a1.5 1.5 0 0 1 3 0v5c0 4-3 6-6 6h-1c-2 0-4-1-5-3l-4-5c-1-2 1-3 2-2l2 2"/><path d="M3 3h3M4.5 1.5v3"/></svg></button>`;
   for(const button of projectorHandUI.querySelectorAll('button'))button.onclick=()=>button.dataset.handAction==='cancel'?cancelProjectedHandEditing():activateProjectedHandAction(true);
  }
- // Calibration can map the canvas beyond the display. Keep the actual action
- // controls reachable without changing the garment projection or calibration.
- const controls=[...projectorHandUI.querySelectorAll('button,.projector-hand-instruction')].map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
- if(controls.length){
-  const left=Math.min(...controls.map(r=>r.left)),right=Math.max(...controls.map(r=>r.right)),top=Math.min(...controls.map(r=>r.top)),bottom=Math.max(...controls.map(r=>r.bottom)),pad=24;
-  const dx=left<pad?pad-left:right>innerWidth-pad?innerWidth-pad-right:0;
-  const dy=top<pad?pad-top:bottom>innerHeight-pad?innerHeight-pad-bottom:0;
-  if(dx||dy)projectorHandUI.style.transform=new DOMMatrix().translate(dx,dy).multiply(matrix).toString();
- }
  for(const button of projectorHandUI.querySelectorAll('button'))button.disabled=!!p?.committing||projectorStartRequested;
- renderHandIndicator(p,scale);
+ renderHandIndicator(p);
 }
 // Calibration temporarily owns the projector display and must hide these controls.
 function calibrationLightActive(){return typeof calibrationLight!=='undefined'&&!!calibrationLight&&Date.now()-calibrationLight.at<2500&&!!document.fullscreenElement&&s.step>=4&&s.areaSet;}
@@ -304,10 +295,14 @@ function bindProjectorMouse(){
  canvas.onpointerup=release;canvas.onpointercancel=release;canvas.onlostpointercapture=release;
 }
 
-function renderHandIndicator(p,scale){
- if(!handIndicator?.isConnected){handIndicator=document.createElement('div');handIndicator.className='projector-hand-indicator';handIndicator.setAttribute('aria-hidden','true');document.body.append(handIndicator);}
- const point=p?.point&&Date.now()-p.pointAt<600?projectedHandPoint(p.point):null;
- handIndicator.hidden=!point;
- if(point){handIndicator.style.left=point[0]+'px';handIndicator.style.top=point[1]+'px';handIndicator.style.width=handIndicator.style.height=36*scale+'px';handIndicator.style.filter=`blur(${15*scale}px)`;}
+function renderHandIndicator(p){
+ if(!handIndicator?.isConnected){handIndicator=document.createElement('div');handIndicator.className='projector-hand-indicator';handIndicator.setAttribute('aria-hidden','true');}
+ // Share the board transform and clipping, including the glow, with the controls.
+ if(handIndicator.parentElement!==projectorHandUI)projectorHandUI.append(handIndicator);
+ const point=p?.point&&Date.now()-p.pointAt<600?p.point:null;
+ const x=point?((point[0]/786-.5)*(s.cal.scale||1)+.5+(s.cal.x||0))*393:0;
+ const y=point?((point[1]/1200-.5)*(s.cal.scale||1)+.5+(s.cal.y||0))*600:0;
+ handIndicator.hidden=!point||x<0||x>393||y<0||y>600;
+ if(point){handIndicator.style.left=x+'px';handIndicator.style.top=y+'px';}
 }
 window.addEventListener('keydown',event=>{if(handEditMode==='projector'&&event.key==='Escape'&&currentHandPreview()?.phase!=='idle')cancelProjectedHandEditing();});
