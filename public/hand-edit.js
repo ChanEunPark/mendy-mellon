@@ -244,11 +244,20 @@ function renderProjectorHandUI(){
   projectorHandUI.innerHTML=phase==='adjust'?`<div class="projector-hand-instruction"><span>Pinch corners to resize; center to move.</span>${cancel}</div>`:phase==='confirm'?`<div class="projector-hand-confirm"><button type="button" class="projector-hand-action" data-hand-action="primary">Set Area</button>${cancel}</div>`:`<button type="button" class="projector-hand-action" data-hand-action="primary">Adjust the Area <svg class="projector-hand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 12V4a1.5 1.5 0 0 1 3 0v7-3a1.5 1.5 0 0 1 3 0v3-2a1.5 1.5 0 0 1 3 0v3-1a1.5 1.5 0 0 1 3 0v5c0 4-3 6-6 6h-1c-2 0-4-1-5-3l-4-5c-1-2 1-3 2-2l2 2"/><path d="M3 3h3M4.5 1.5v3"/></svg></button>`;
   for(const button of projectorHandUI.querySelectorAll('button'))button.onclick=()=>button.dataset.handAction==='cancel'?cancelProjectedHandEditing():activateProjectedHandAction(true);
  }
+ // Calibration can map the canvas beyond the display. Keep the actual action
+ // controls reachable without changing the garment projection or calibration.
+ const controls=[...projectorHandUI.querySelectorAll('button,.projector-hand-instruction')].map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
+ if(controls.length){
+  const left=Math.min(...controls.map(r=>r.left)),right=Math.max(...controls.map(r=>r.right)),top=Math.min(...controls.map(r=>r.top)),bottom=Math.max(...controls.map(r=>r.bottom)),pad=24;
+  const dx=left<pad?pad-left:right>innerWidth-pad?innerWidth-pad-right:0;
+  const dy=top<pad?pad-top:bottom>innerHeight-pad?innerHeight-pad-bottom:0;
+  if(dx||dy)projectorHandUI.style.transform=new DOMMatrix().translate(dx,dy).multiply(matrix).toString();
+ }
  for(const button of projectorHandUI.querySelectorAll('button'))button.disabled=!!p?.committing||projectorStartRequested;
  renderHandIndicator(p,scale);
 }
 // Calibration temporarily owns the projector display and must hide these controls.
-function calibrationLightActive(){return typeof calibrationLight!=='undefined'&&!!calibrationLight;}
+function calibrationLightActive(){return typeof calibrationLight!=='undefined'&&!!calibrationLight&&Date.now()-calibrationLight.at<2500&&!!document.fullscreenElement&&s.step>=4&&s.areaSet;}
 function syncAutomaticHandEditing(){
  if(handEditMode!=='camera')return;
  if(!s.areaSet||s.step<3||s.step>6){autoHandSelection=null;return;}
