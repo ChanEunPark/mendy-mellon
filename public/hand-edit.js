@@ -89,7 +89,7 @@ if(handBus&&handEditMode==='projector')handBus.onmessage=({data:m})=>{
  if(m.kind==='save-error'&&handPreview?.id===m.id){handPreview.committing=false;return;}
  if(m.kind==='saved'&&handPreview?.id===m.id){handPreview.phase='idle';handPreview.drag=null;handPreview.armed=null;handPreview.committing=false;return;}
  if(m.kind!=='hand'||s.step<3||s.step>6||!s.areaSet)return;
- if(handPreview?.id==='mouse'&&handPreview.phase!=='idle')return;
+ if(handPreview?.id==='mouse'&&handPreview.phase!=='idle'&&handPreview.selection===shapeSelection(s))handPreview.id=m.id;
  const selection=shapeSelection(s);
  if(handPreview?.id!==m.id||handPreview.selection!==selection){
   updateDrawingMask();const geometry=patchHandles(maskContext.getImageData(0,0,786,1200));
@@ -98,7 +98,7 @@ if(handBus&&handEditMode==='projector')handBus.onmessage=({data:m})=>{
   reshapePreview(handPreview);
  }
  if(projectorStartRequested){handPreview.initialTarget=handPreview.target.slice();handPreview.phase='adjust';projectorStartRequested=false;}
- handPreview.at=Date.now();updateProjectedHandInteraction(handPreview,m.point,m.pinch);
+ handPreview.at=Date.now();const offset=s.cal.handOffset||[0,0];const point=m.point?[m.point[0]+offset[0]*786,m.point[1]+offset[1]*1200]:null;updateProjectedHandInteraction(handPreview,point,m.pinch);
  handBus.postMessage({kind:'seen',id:m.id,shape:{selection,edges:handPreview.edges,target:handPreview.target}});
 };
 
@@ -156,7 +156,7 @@ async function startHandExperiment(){
       const ratio=distance(hand[4],hand[8])/Math.max(1,distance(hand[5],hand[17]),distance(hand[0],hand[9]));
       closedFrames=ratio<0.39?closedFrames+1:0;
       pinch=pinch?ratio<0.50:closedFrames>=2;
-      point=[(hand[8].x-.5)*w*scale+393,(hand[8].y-.5)*h*scale+600];
+      point=window.arucoHandPoint?.([hand[8].x,hand[8].y])||[(hand[8].x-.5)*w*scale+393,(hand[8].y-.5)*h*scale+600];
      }else{pinch=false;closedFrames=0;}
      handBus.postMessage({kind:'hand',id,point,pinch});
      status.textContent=Date.now()-lastSeen>2000?'Waiting for the projector view. Open it in this Chrome profile.':point?'Hand detected. Follow the green indicator on the projector.':'Show your hand to the camera to see the green indicator.';
@@ -184,7 +184,10 @@ function projectedActionAt(point){
  if(!point||!projectorHandUI)return null;
  const p=projectedHandPoint(point);if(!p)return null;
  const buttons=projectorHandUI.querySelectorAll?projectorHandUI.querySelectorAll('button'):[projectorHandUI.querySelector('button')];
- return [...buttons].find(button=>{if(!button||button.disabled)return false;const r=button.getBoundingClientRect();return p[0]>=r.left-12&&p[0]<=r.right+12&&p[1]>=r.top-12&&p[1]<=r.bottom+12;})||null;
+ const margin=24*Math.min(innerWidth/912,innerHeight/573);
+ const candidates=[...buttons].filter(button=>{if(!button||button.disabled)return false;const r=button.getBoundingClientRect();return p[0]>=r.left-margin&&p[0]<=r.right+margin&&p[1]>=r.top-margin&&p[1]<=r.bottom+margin;});
+ candidates.sort((a,b)=>{const distance=button=>{const r=button.getBoundingClientRect();return Math.hypot(p[0]-(r.left+r.right)/2,p[1]-(r.top+r.bottom)/2);};return distance(a)-distance(b);});
+ return candidates[0]||null;
 }
 function projectedActionHovered(point){return !!projectedActionAt(point);}
 function cancelProjectedHandEditing(){
@@ -194,7 +197,6 @@ function cancelProjectedHandEditing(){
  toast('Changes cancelled.');
 }
 function activateProjectedHandAction(mouse=false){
- if(mouse===true&&currentHandPreview()&&handPreview.id!=='mouse')handPreview={...handPreview,id:'mouse',target:handPreview.target.slice(),at:Date.now()};
  if(mouse===true&&!currentHandPreview()&&s.areaSet){
   updateDrawingMask();const geometry=patchHandles(maskContext.getImageData(0,0,786,1200));
   if(geometry){handPreview={...geometry,id:'mouse',selection:shapeSelection(s),at:Date.now(),phase:'idle',target:(s.savedShape?.target||geometry.edges).slice(),armed:null,drag:null,hover:-1};reshapePreview(handPreview);}
@@ -208,15 +210,17 @@ function activateProjectedHandAction(mouse=false){
 }
 function updateProjectedHandInteraction(p,point,pinch){
  p.point=point?.slice()||null;p.pointAt=Date.now();
- const button=projectedActionAt(point),over=!!button,now=performance.now(),action=button?.dataset?.handAction||'primary';
+ let button=projectedActionAt(point);const now=performance.now();
+ if(button){p.lastButtonAt=now;p.lastButton=button;}else if(point&&now-(p.lastButtonAt||0)<180&&p.lastButton?.isConnected){button=p.lastButton;}
+ const over=!!button,action=button?.dataset?.handAction||'primary';
  const activate=()=>action==='cancel'?cancelProjectedHandEditing():activateProjectedHandAction();
  if(over&&!p.committing){
   if(p.hoverAction!==action){p.buttonHoverAt=now;p.hoverAction=action;}
   p.buttonHoverAt??=now;
-  if(now-p.buttonHoverAt>=(p.phase==='confirm'||action==='cancel'?1000:700)){activate();p.buttonHoverAt=null;p.previousPinch=pinch;return;}
+  if(now-p.buttonHoverAt>=(p.phase==='confirm'||action==='cancel'?900:600)){activate();p.buttonHoverAt=null;p.previousPinch=pinch;return;}
  }else{p.buttonHoverAt=null;p.hoverAction=null;}
  const buttons=projectorHandUI?.querySelectorAll?projectorHandUI.querySelectorAll('button'):[projectorHandUI?.querySelector('button')];
- for(const item of buttons) item?.classList.toggle('is-hovered',item===button);
+ for(const item of buttons){item?.classList.toggle('is-hovered',item===button);item?.style?.setProperty('--hold-progress',item===button?String(Math.min(1,(now-(p.buttonHoverAt??now))/(p.phase==='confirm'||action==='cancel'?900:600))):'0');}
  if(over&&pinch&&!p.previousPinch){activate();p.previousPinch=pinch;return;}
  if(!over&&p.phase!=='idle'&&!p.committing){
   const wasDragging=!!p.drag;moveHand(p,point,pinch);
@@ -230,7 +234,9 @@ function renderProjectorHandUI(){
  if(!projectorHandUI?.isConnected){projectorHandUI=document.createElement('div');projectorHandUI.className='projector-hand-ui';document.querySelector('.projector').append(projectorHandUI);projectorHandPhase='';}
  projectorHandUI.hidden=false;
  const scale=Math.min(innerWidth/912,innerHeight/573);
- projectorHandUI.style.left=(innerWidth-912*scale)/2+'px';projectorHandUI.style.top=(innerHeight-573*scale)/2+'px';projectorHandUI.style.transform=`scale(${scale})`;
+ const baseScale=786/912,top=1200-573*baseScale;
+ const matrix=new DOMMatrix(getComputedStyle(canvas).transform).scale(innerWidth/786,innerHeight/1200).translate(0,top).scale(baseScale);
+ projectorHandUI.style.left='0px';projectorHandUI.style.top='0px';projectorHandUI.style.transform=matrix.toString();
  const p=currentHandPreview(),phase=p?.phase||'idle';
  if(projectorHandPhase!==phase){
   projectorHandPhase=phase;
