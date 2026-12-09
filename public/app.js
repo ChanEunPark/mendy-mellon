@@ -209,6 +209,24 @@ function textureThreads(svg,color){
   original.replaceWith(group);
  }
 }
+// Width and height of complete repeats measured in each Figma swatch's coordinates.
+const stitchRepeats=[
+ [16,16],[120/7,120/7],[16,16],[64,64],
+ [10,20],[8*Math.sqrt(3),24],[224/9,224/9],[12,12],
+ [22.3955,25.5945],[32,32],[12.307,30.294],[23.606,23.606],
+ [16,16],[23.7715,23.7715],[16,16],[32,32]
+];
+function setRepeatWindow(svg,index){
+ const [left,top,width,height]=svg.getAttribute('viewBox').split(/\s+/).map(Number);
+ const [w,h]=stitchRepeats[index];
+ const x=left+(width-w)/2;
+ // For the arrow motif put the join in the gap between vertical stitches.
+ const y=index===10?top+10.3:top+(height-h)/2;
+ svg.setAttribute('viewBox',[x,y,w,h].join(' '));
+ svg.setAttribute('preserveAspectRatio','none');
+ svg.setAttribute('width',Math.round(w*4));
+ svg.setAttribute('height',Math.round(h*4));
+}
 function updateProjectionTile(){
  const key=[s.patch,s.pattern,s.color].join(':');
  if(key===tileKey&&tileTask)return tileTask;
@@ -217,7 +235,7 @@ function updateProjectionTile(){
 async function buildProjectionTile(){
  if(!frameReady||!Number.isInteger(s.pattern)){tileKey='';tileImage=null;return;}
  const selection={patch:s.patch,pattern:s.pattern,color:s.color};
- const key=[selection.patch,selection.pattern,selection.color].join(':');if(key===tileKey)return;tileKey=key;
+ const key=[selection.patch,selection.pattern,selection.color].join(':');if(key===tileKey)return;tileKey=key;tileImage=null;
  try{
   if(!tileSources.has(selection.pattern))tileSources.set(selection.pattern,fetch('/assets/figma/pattern-tile-'+selection.pattern+'.svg').then(r=>{if(!r.ok)throw new Error('Pattern unavailable');return r.text();}));
   const file=await tileSources.get(selection.pattern);if(tileKey!==key)return;
@@ -228,7 +246,7 @@ async function buildProjectionTile(){
   if(fabric){fabric.setAttribute('d',`M${x} ${y}h${w}v${h}h-${w}Z`);fabric.setAttribute('fill',Number.isInteger(selection.patch)?patches[selection.patch]:'none');}
   svg.querySelectorAll('g[mask]').forEach(g=>g.removeAttribute('mask'));
   textureThreads(svg,Number.isInteger(selection.color)?colors[selection.color]:'#FFFCF7');
-  svg.setAttribute('width','256');svg.setAttribute('height','256');
+  setRepeatWindow(svg,selection.pattern);
   const image=new Image();
   await new Promise((resolve,reject)=>{
    image.onload=()=>{if(tileKey===key)tileImage=image;resolve();};
