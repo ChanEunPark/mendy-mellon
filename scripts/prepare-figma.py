@@ -1,4 +1,4 @@
-"""Prepare the eight original Figma SVG exports without redrawing their geometry."""
+"""Prepare the nine original Figma SVG exports without redrawing their geometry."""
 import base64,copy,json,hashlib
 import xml.etree.ElementTree as E
 from pathlib import Path
@@ -10,7 +10,7 @@ SRC.mkdir(parents=True,exist_ok=True)
 SVG='http://www.w3.org/2000/svg';XL='http://www.w3.org/1999/xlink'
 E.register_namespace('',SVG);E.register_namespace('xlink',XL)
 manifest={}
-for name in ['tutorial','alignment','draw','area','color','pattern','patch','result']:
+for name in ['tutorial','alignment','draw','drawn','area','color','pattern','patch','result']:
  src=SRC/(name+'.svg')
  if not src.exists():src.write_bytes((OUT/(name+'.svg')).read_bytes())
  root=E.fromstring(src.read_text())
@@ -28,7 +28,7 @@ for name in ['tutorial','alignment','draw','area','color','pattern','patch','res
    el.set('data-camera','true')
  # Preserve and identify the original area, so real user input can replace it.
  for el in root.iter('{'+SVG+'}path'):
-  if name=='area' and el.get('fill')=='#FF6B43' and el.get('fill-opacity')=='0.5':el.set('data-example-area','true')
+  if name in ['area','drawn'] and el.get('fill')=='#FF6B43' and el.get('fill-opacity')=='0.5':el.set('data-example-area','true')
  # The palette geometry is exported directly from the user's vectors.
  swatches=[]
  if name in ['color','pattern','patch']:
@@ -38,6 +38,9 @@ for name in ['tutorial','alignment','draw','area','color','pattern','patch','res
   for i,el in enumerate(swatches):
    el.set('data-swatch',str(i));el.set('data-default-stroke',el.get('stroke','#C8BDAA'))
   manifest[name]=[{'fill':el.get('fill'),'d':el.get('d')} for el in swatches]
+ if name=='drawn':
+  for el in root.iter('{'+SVG+'}g'):
+   if el.get('opacity')=='0.5':el.set('data-example-area','true')
  # Export original stitched tiles for live projection; retain the exact original stitch paths.
  if name=='pattern':
   for mask in root.iter('{'+SVG+'}mask'):
