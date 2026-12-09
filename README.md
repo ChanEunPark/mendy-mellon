@@ -147,3 +147,10 @@ Tutorial, camera alignment, drawing and area confirmation keep the projector can
 The garment photo placeholder is hidden on all camera-backed screens. The default source is the station feed; legacy shared demo-source state is normalized to the station source. Without fresh frames, the viewport shows a dark waiting screen instead of the reference photograph. The demo-garment source switch is removed. Choosing an area preset keeps the current camera source. Freehand Set Area no longer snaps to damage traced in the old photograph. Prepared area presets remain available for a matching fixed framing.
 
 Validation: syntax check and browser inspection of alignment and drawing screens confirmed the photo is absent, with the waiting message, framing marks and drawing controls visible. Live USB camera capture requires connected hardware and browser camera permission.
+
+
+## Full-width phone camera and updated buttons
+
+The phone interface now scales to viewport width rather than shrinking to fit viewport height. Camera view, overlays, drawing coordinates and controls share the same scale. Phone widths up to 480px fill edge to edge; desktop preview width is capped at 480px. Short viewports scroll vertically to keep the full interface reachable. Bottom Back / Next / Set Area controls use the supplied reference's 48px design height at y=772, retaining their bottom edge at y=820. Original footer artwork is covered so labels and hit targets match.
+
+Validation: browser measurements at 390px and 430px showed matching camera/viewport widths, zero horizontal overflow, and working Next navigation. Syntax check passed and no browser errors were logged.

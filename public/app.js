@@ -9,8 +9,8 @@ const events=new EventSource('/events');let initialized=false;events.onmessage=e
 const frameNames=['tutorial','alignment','draw','area','color','pattern','patch','result'];
 const frameMarkup={};let damageProfile=null,originalPalettes,frameReady=false,paintVersion=0;
 const frameAssets=Promise.all([fetch('/assets/figma/damage-regions.json').then(r=>r.json()).then(p=>{damageProfile=p;maskDirty=true;}),...frameNames.map(async name=>{frameMarkup[name]=await(await fetch('/assets/figma/'+name+'.svg')).text();}),fetch('/assets/figma/palettes.json').then(r=>r.json()).then(p=>{originalPalettes=p;colors.splice(0,colors.length,...p.color.map(x=>x.fill));patches.splice(0,patches.length,...p.patch.map(x=>x.fill));})]).then(()=>{frameReady=true;const preset=new URLSearchParams(location.search).get('preset');if(preset&&mode!=='projector'){applyAreaPreset(preset);for(const key of ['color','pattern','patch']){const value=new URLSearchParams(location.search).get(key);if(value!==null&&/^\d+$/.test(value)&&Number(value)<16)s[key]=Number(value);}if(new URLSearchParams(location.search).get('screen')==='3')s.step=3;publish();}render();});
-function hotspot(label,id,x,y,w,h){return `<button type="button" class="hotspot" id="${id}" aria-label="${label}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><span class="sr-only">${label}</span></button>`;}
-function fitFrame(){const viewport=document.querySelector('.phone-viewport'),frame=document.querySelector('.shell');if(!viewport||!frame)return;const scale=Math.min(1,innerWidth/393,innerHeight/852);viewport.style.width=393*scale+'px';viewport.style.height=852*scale+'px';frame.style.transform=`scale(${scale})`;}
+function hotspot(label,id,x,y,w,h){const footer=id==='back'||id==='next';return `<button type="button" class="hotspot${footer?' footer-button':''}" id="${id}" aria-label="${label}" style="left:${x}px;top:${footer?772:y}px;width:${w}px;height:${footer?48:h}px"><span class="${footer?'':'sr-only'}">${label}</span></button>`;}
+function fitFrame(){const viewport=document.querySelector('.phone-viewport'),frame=document.querySelector('.shell');if(!viewport||!frame)return;const scale=Math.min(innerWidth,480)/393;viewport.style.width=393*scale+'px';viewport.style.height=852*scale+'px';frame.style.transform=`scale(${scale})`;}
 window.addEventListener('resize',fitFrame);
 function render(){
  thicknessCarry=thicknessGroup?.isConnected?getComputedStyle(thicknessGroup).transform:null;
@@ -27,6 +27,8 @@ function render(){
  if(s.step===7)controls+=hotspot('Print','print',16,634,361,52)+hotspot('Save Image','save',16,696,361,52);
  app.innerHTML=`<div class="phone-viewport"><section class="shell" aria-label="${instructions[s.step]||'Mending reference'}"><div class="figma-art" aria-hidden="true">${frameMarkup[name]}</div><div class="hit-targets">${controls}</div><p class="sr-only">${instructions[s.step]}</p></section></div>`;fitFrame();
  const svg=document.querySelector('.figma-art svg');svg.setAttribute('focusable','false');
+ // Replace the old 40px footer artwork with the updated 48px HTML controls.
+ const footerCover=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [key,value]of Object.entries({x:0,y:764,width:393,height:72,fill:'#FFFCF7'}))footerCover.setAttribute(key,value);svg.append(footerCover);
  if(s.step===5||s.step===6)textureThreads(svg);
  if(s.step===3){
   // Confirmation is read-only: remove the original tool artwork and its slider.

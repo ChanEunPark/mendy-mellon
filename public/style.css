@@ -12,3 +12,10 @@
 .confirmation-description{position:absolute;left:0;top:692px;width:393px;height:56px;margin:0;padding:0;color:#000;font-family:'DM Sans',sans-serif;font-size:20px;font-weight:600;line-height:28px;text-align:center;pointer-events:none}
 
 .preset-station{width:min(800px,100%)}.area-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:24px 0}.area-preset{display:flex;flex-direction:column;gap:8px;text-align:left;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--paper);color:var(--ink)}.area-preset strong{font-size:22px}.area-preset[aria-pressed="true"]{border:2px solid var(--coral);background:#fff0e8}.area-preset:focus-visible{outline:2px solid var(--ink);outline-offset:3px}.preset-note{font-size:14px;color:#6c655b}.dialog .area-preset{border-radius:16px}.dialog .area-preset strong{font-size:18px}@media(max-width:480px){.area-presets{grid-template-columns:1fr}}
+
+/* Scale the camera and its drawing coordinates together to the phone width. */
+#app:has(.phone-viewport){align-items:start;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.hotspot.footer-button{display:grid;place-items:center;border:1px solid #DBD2C2;background:#FFFCF7;color:#464037;font-family:'DM Sans',sans-serif;font-size:16px;font-weight:600;line-height:24px}
+.hotspot.footer-button#back{border-radius:18px 0 0 18px}
+.hotspot.footer-button#next{background:#464037;color:#FFFCF7;border-radius:0 18px 18px 0}
+.set-area-button{top:772px;height:48px}
