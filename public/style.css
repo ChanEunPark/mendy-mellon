@@ -15,3 +15,10 @@
 
 /* Scale the camera and its drawing coordinates together to the phone width. */
 #app:has(.phone-viewport){align-items:start;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+
+/* The visible browser viewport owns the screen; browser bars never cover the CTA. */
+.safe-area-probe{position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+html.phone-mode,html.phone-mode body{height:100%;overflow:hidden;overscroll-behavior:none}
+.phone-mode #app{height:100dvh;min-height:0;overflow:hidden;padding:0}
+.phone-mode .phone-viewport{position:fixed;touch-action:none;overflow:hidden}
+.camera-instruction{position:absolute;left:16px;width:361px;min-height:80px;max-height:80px;margin:0;padding:12px 20px;display:flex;align-items:center;justify-content:center;text-align:center;border-radius:32px;background:rgba(255,252,247,.55);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);color:#000;font-family:Arial,sans-serif;font-size:16px;font-weight:400;line-height:24px;box-shadow:0 4px 8px #0000001a;touch-action:none;pointer-events:auto}

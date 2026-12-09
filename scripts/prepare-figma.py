@@ -52,6 +52,31 @@ for name in ['tutorial','alignment','draw','drawn','area','color','pattern','pat
    tile=E.Element('{'+SVG+'}svg',{'width':'64','height':'64','viewBox':f"{mask.get('x')} {mask.get('y')} 64 64",'fill':'none'})
    shape.set('stroke','none');shape.set('stroke-width','0');shape.set('data-fabric','true')
    tile.extend([shape,m,g]);E.ElementTree(tile).write(OUT/f'pattern-tile-{i}.svg',encoding='unicode')
+ # Separate fixed footer artwork from the flexible content, preserving original paths.
+ outer=next((el for el in root if el.tag=='{'+SVG+'}g'),None)
+ if outer is not None:
+  children=list(outer)
+  footer_at=next((i for i,el in enumerate(children) if el.tag=='{'+SVG+'}rect' and ('747' in el.get('transform','') or name=='result' and '674' in el.get('transform',''))),None)
+  if footer_at is not None:
+   footer=E.Element('{'+SVG+'}g',{'data-layout-footer':'true'})
+   for el in children[footer_at:]:outer.remove(el);footer.append(el)
+   outer.append(footer)
+  if name=='tutorial':
+   intro=E.Element('{'+SVG+'}g',{'data-layout-intro':'true'})
+   for el in children[1:footer_at]:outer.remove(el);intro.append(el)
+   outer.insert(1,intro)
+  if name in ['alignment','draw','drawn','area']:
+   for el in list(outer):
+    if el.tag=='{'+SVG+'}path' and el.get('fill')=='black' or el.get('data-figma-bg-blur-radius') or el.tag=='{'+SVG+'}foreignObject':el.set('data-layout-description','true')
+    if el.tag=='{'+SVG+'}path' and el.get('stroke')=='#FF6B43' and el.get('d','').startswith(('M54 ','M340 ')):el.set('data-layout-guide','true')
+  if name in ['color','pattern','patch']:
+   panel=E.Element('{'+SVG+'}g',{'data-layout-picker':'true'})
+   for el in children[6:footer_at]:outer.remove(el);panel.append(el)
+   outer.insert(6,panel)
+ # Figma backdrop HTML is replaced by the responsive caption; remove it before HTML parsing.
+ for parent in root.iter():
+  for el in list(parent):
+   if el.tag=='{'+SVG+'}foreignObject':parent.remove(el)
  E.ElementTree(root).write(OUT/(name+'.svg'),encoding='unicode')
  # Camera crop for native canvas drawing/export: the same pattern, use transform and image.
  if name=='draw':

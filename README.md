@@ -54,3 +54,9 @@ This is one shared studio session. Visitors to the public site share its selecti
 ## Validation
 
 JavaScript syntax checks pass. All nine prepared SVGs were checked against their source exports: original path geometry and styling are unchanged. Palette counts are 16 / 16 / 16. Browser inspection covered Preview, camera alignment, empty drawing, drawn state, filled confirmation, all three customization screens and the final Print / Save Image layout. Tests exercised Set Area, Back, tool selection and cross-tab palette selection without application console errors. Phone-width behavior was previously verified at 390px and 430px. Actual USB capture and optical alignment require connected equipment.
+
+## Phone viewport layout
+
+The first five screens use the compact tutorial and translucent camera instruction layout. The phone shell follows visualViewport resize/scroll and safe-area insets; the page never scrolls. Footer controls stay within the visible viewport. The tutorial scales down to reserve footer space. Camera views retain full width and crop vertically when necessary; drawing coordinates map back to the unchanged 393 × 600 projection space. The crop stays fixed during an active stroke. Instructions intercept touches so they cannot start a stroke. Later palette footers also follow the available height.
+
+Verified at 320 × 480, 390 × 600 and 430 × 740 browser viewport sizes, including drawing and undo. Physical iPhone browser chrome and camera hardware still need device testing.
