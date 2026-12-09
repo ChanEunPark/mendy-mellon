@@ -56,3 +56,6 @@ html.phone-mode,html.phone-mode body{height:100%;overflow:hidden;overscroll-beha
 
 /* Show how long the tracked fingertip has hovered over an action. */
 .projector-hand-action.is-hovered,.projector-hand-cancel.is-hovered{background-image:linear-gradient(90deg,#388f7255 calc(var(--hold-progress,0)*100%),transparent 0)}
+
+/* Updated alignment copy reserves three lines inside the camera viewport. */
+.camera-instruction--alignment{height:106px;min-height:106px;max-height:106px}

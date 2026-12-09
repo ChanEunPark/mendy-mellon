@@ -1,7 +1,7 @@
 const app=document.querySelector('#app'),mode=new URLSearchParams(location.search).get('mode');
 const colors=[],patches=[];
 const names=Array.from({length:16},(_,i)=>'Pattern '+(i+1));
-let s={step:Math.max(0,Math.min(7,(new URLSearchParams(location.search).get('screen')==='8'?2:Number(new URLSearchParams(location.search).get('screen')))||0)),color:0,pattern:0,patch:0,paths:[],strokes:[],damageSelection:[],areaPreset:null,damageMarginPx:2*96/25.4,areaSet:new URLSearchParams(location.search).get('screen')==='3',brushSize:8,exampleArea:false,source:'remote',cal:{x:0,y:0,scale:1}},canvas,ctx,current=[],drawing=false,redo=[],eraser=false,stream,remote,remoteAt=0,resultURL='',busy=false;
+let s={step:Math.max(0,Math.min(7,(new URLSearchParams(location.search).get('screen')==='8'?2:Number(new URLSearchParams(location.search).get('screen')))||0)),color:0,pattern:0,patch:0,paths:[],strokes:[],damageSelection:[],areaPreset:null,damageMarginPx:2*96/25.4,areaSet:false,brushSize:8,exampleArea:false,source:'remote',cal:{x:0,y:0,scale:1}},canvas,ctx,current=[],drawing=false,redo=[],eraser=false,stream,remote,remoteAt=0,resultURL='',busy=false;
 const video=document.createElement('video');video.autoplay=true;video.muted=true;video.playsInline=true;
 let cameraViewport={height:600,top:0},phoneScale=1;
 const canonicalView=document.createElement('canvas');canonicalView.width=786;canonicalView.height=1200;const canonicalContext=canonicalView.getContext('2d');
@@ -15,16 +15,22 @@ const events=new EventSource('/events');let initialized=false;events.onmessage=e
 if(!initialized&&!['camera','setup','projector'].includes(mode)&&!new URLSearchParams(location.search).has('preset')){
  initialized=true;
  s.cal=v.cal||s.cal;s.source=v.source||s.source;
- s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;s.savedShape=null;
+ resetRepairArea();
  if(!new URLSearchParams(location.search).has('screen'))s.step=0;
+ else if([2,3].includes(s.step))s.step=2;
  maskDirty=true;resultURL='';publish();render();return;
 }
-if(!v.paths){initialized=true;return;}if(!initialized&&v.savedShape&&!new URLSearchParams(location.search).has('screen')&&!new URLSearchParams(location.search).has('preset')){
- initialized=true;s=v;maskDirty=true;render();return;
-}
+if(!v.paths){initialized=true;return;}
 if(mode==='projector'){s=v;maskDirty=true;return;}
 if(shapeSelection(s)===shapeSelection(v)){s.savedShape=v.savedShape;}
 if(['camera','setup'].includes(mode)&&v.role==='phone'){s={...v,cal:v.cal||s.cal};return;}if(initialized&&v.role==='setup'&&v.areaPreset){s={...s,...v};maskDirty=true;render();return;}if(initialized){s.cal=v.cal||s.cal;if(['setup','camera'].includes(v.role)&&s.source!==v.source){s.source=v.source;render();}}if(!initialized){initialized=true;if(v.source)s.source=v.source;if(v.cal)s.cal=v.cal;render();}};
+function resetRepairArea(){
+ s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;s.savedShape=null;
+ current=[];drawing=false;activePointer=null;undoStack=[];redoStack=[];eraser=false;s.brushSize=8;maskDirty=true;resultURL='';
+}
+window.addEventListener('pageshow',event=>{
+ if(event.persisted&&!['camera','setup','projector'].includes(mode)){resetRepairArea();s.step=0;publish();render();}
+});
 const frameNames=['tutorial','alignment','draw','area','color','pattern','patch','result'];
 const frameMarkup={};let damageProfile=null,originalPalettes,frameReady=false,paintVersion=0;
 const frameAssets=Promise.all([fetch('/assets/figma/damage-regions.json').then(r=>r.json()).then(p=>{damageProfile=p;maskDirty=true;}),...[...frameNames,'drawn'].map(async name=>{frameMarkup[name]=await(await fetch('/assets/figma/'+name+'.svg')).text();}),fetch('/assets/figma/palettes.json').then(r=>r.json()).then(p=>{originalPalettes=p;colors.splice(0,colors.length,...p.color.map(x=>x.fill));patches.splice(0,patches.length,...p.patch.map(x=>x.fill));})]).then(()=>{frameReady=true;const preset=new URLSearchParams(location.search).get('preset');if(preset&&mode!=='projector'){applyAreaPreset(preset);for(const key of ['color','pattern','patch']){const value=new URLSearchParams(location.search).get(key);if(value!==null&&/^\d+$/.test(value)&&Number(value)<16)s[key]=Number(value);}if(new URLSearchParams(location.search).get('screen')==='3')s.step=3;publish();}render();});
@@ -47,18 +53,16 @@ function fitFrame(){
   const cameraHeight=Math.min(600,Math.max(100,designHeight-112));cameraViewport={height:cameraHeight,top:(600-cameraHeight)/2};
   const fo=svg.querySelector('foreignObject[data-live-camera]');if(fo)fo.setAttribute('height',cameraHeight);
   if(canvas){const newHeight=Math.round(cameraHeight*2);if(canvas.height!==newHeight)canvas.height=newHeight;}
-  const caption=document.querySelector('.camera-instruction');if(caption)caption.style.top=cameraHeight-(s.step===2?58:82)-16+'px';
+  const caption=document.querySelector('.camera-instruction');if(caption)caption.style.top=cameraHeight-(s.step===1?106:s.step===2?58:82)-16+'px';
  }else cameraViewport={height:600,top:0};
  if(s.step>=4&&s.step<=6){svg.querySelector('[data-layout-picker]')?.setAttribute('transform',`translate(0 ${delta})`);for(const b of frame.querySelectorAll('[id^="tab-"],[id^="swatch-"]')){b.dataset.originalTop??=parseFloat(b.style.top);b.style.top=Number(b.dataset.originalTop)+delta+'px';}}
  if(s.step===7){const previewHeight=Math.min(503.044,Math.max(80,designHeight-252));svg.querySelector('foreignObject[data-live-camera]')?.setAttribute('height',previewHeight);svg.querySelector('image[data-result]')?.setAttribute('height',previewHeight);}
- if(s.step===2&&thicknessGroup)syncThickness();
 }
 window.addEventListener('resize',fitFrame);
 window.visualViewport?.addEventListener('resize',fitFrame);
 window.visualViewport?.addEventListener('scroll',fitFrame);
 
 function render(){
- thicknessCarry=thicknessGroup?.isConnected?getComputedStyle(thicknessGroup).transform:null;
  if(drawing){drawing=false;current=[];activePointer=null;maskDirty=true;}
  if(mode==='projector'){app.innerHTML='<div class="projector"><canvas id="view"></canvas><div class="tools"><button class="tool" id="full" aria-label="Fullscreen">⛶</button><button class="tool" id="settings" aria-label="Projection settings">⚙</button></div></div>';bind();document.querySelector('#full').onclick=()=>document.documentElement.requestFullscreen?.();document.querySelector('#settings').onclick=settings;return;}
  if(mode==='camera'){station();return;}
@@ -67,16 +71,18 @@ function render(){
  const hasDrawing=s.paths.length>0||s.exampleArea||(s.strokes||[]).some(stroke=>stroke.tool==='brush');
  const name=s.step===2&&hasDrawing?'drawn':frameNames[s.step],version=++paintVersion;
  const footerX=s.step>=4&&s.step<=6?17:16,footerY=s.step>=4&&s.step<=6?771:771.589;
- const instructions=['Use the clips to secure your garment to the rack.','Make sure your garment is flat and fully visible within the frame.',"Outline the area you’d like to mend.","Check that the highlighted area covers everything you'd like to mend.",'Color','Pattern','Patch',''];
+ const instructions=['Use the clips to secure your garment to the rack.','Lay your garment flat and make sure it is fully visible within the frame. Keep the tags at all four corners uncovered.',"Mark around the area you’d like to mend.","Check that the highlighted area covers everything you'd like to mend.",'Thread','Pattern','Patch',''];
  let controls=s.step===7?'':hotspot('Back','back',footerX,footerY,180.5,48)+(s.step===2?hotspot(hasDrawing?'Set Area':'Next','set-area',footerX+180.5,footerY,180.5,48):hotspot('Next','next',footerX+180.5,footerY,180.5,48));
- if(s.step===2)controls+=`<button class="hotspot" id="thickness-toggle" aria-label="Adjust brush thickness" style="left:0;top:80px;width:24px;height:428px"></button><div class="thickness-input" id="thickness" role="slider" tabindex="0" aria-label="Brush thickness" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="64" hidden></div>`+hotspot('Undo','undo',16,16,44,40)+hotspot('Redo','redo',60,16,44,40)+hotspot('Draw','pen',289,16,40,40)+hotspot('Erase','erase',337,16,40,40);
- if(s.step>=4&&s.step<=6){const tabY=363;['Color','Pattern','Patch'].forEach((label,i)=>{controls+=hotspot(label,'tab-'+(i+4),17+i*119.6667,tabY,119.6667,48);});const count=originalPalettes[s.step===4?'color':s.step===5?'pattern':'patch'].length,baseY=435;for(let i=0;i<count;i++)controls+=hotspot((s.step===4?'Color ':s.step===5?names[i]:'Patch ')+(s.step===5?'':i+1),'swatch-'+i,25+(i%4)*93,baseY+Math.floor(i/4)*80,64,64);}
+ if(s.step===2)controls+=hotspot('Undo','undo',16,16,44,40)+hotspot('Redo','redo',60,16,44,40)+hotspot('Draw','pen',289,16,40,40)+hotspot('Erase area','erase',337,16,40,40);
+ if(s.step>=4&&s.step<=6){const tabY=363;['Thread','Pattern','Patch'].forEach((label,i)=>{controls+=hotspot(label,'tab-'+(i+4),17+i*119.6667,tabY,119.6667,48);});const count=originalPalettes[s.step===4?'color':s.step===5?'pattern':'patch'].length,baseY=435;for(let i=0;i<count;i++)controls+=hotspot((s.step===4?'Thread ':s.step===5?names[i]:'Patch ')+(s.step===5?'':i+1),'swatch-'+i,25+(i%4)*93,baseY+Math.floor(i/4)*80,64,64);}
  if(s.step===7)controls+=hotspot('Print the Pattern','print',16,706,361,52)+hotspot('Save Image','save',16,768,361,52);
  app.innerHTML=`<div class="phone-viewport"><section class="shell" aria-label="${instructions[s.step]||'Mending reference'}"><div class="figma-art" aria-hidden="true">${frameMarkup[name]}</div><div class="hit-targets">${controls}</div><p class="sr-only">${instructions[s.step]}</p></section></div>`;
  const svg=document.querySelector('.figma-art svg');svg.setAttribute('focusable','false');
- if(s.step>=1&&s.step<=3){svg.querySelectorAll('[data-layout-description],[data-layout-guide]').forEach(el=>el.remove());const caption=document.createElement('p');caption.className='camera-instruction'+(s.step===2?' camera-instruction--drawing':'');caption.textContent=instructions[s.step];document.querySelector('.shell').append(caption);}
+ if(s.step>=1&&s.step<=3){svg.querySelectorAll('[data-layout-description],[data-layout-guide]').forEach(el=>el.remove());const caption=document.createElement('p');caption.className='camera-instruction'+(s.step===1?' camera-instruction--alignment':s.step===2?' camera-instruction--drawing':'');caption.textContent=instructions[s.step];document.querySelector('.shell').append(caption);}
 
- if(s.step===5||s.step===6)textureThreads(svg);
+ if(s.step>=4&&s.step<=6)updateThreadTab(svg);
+ if(s.step===5)textureThreads(svg,colors[s.color]);
+ if(s.step===6)renderPatchChips(svg,version);
 
  // Keep the original vector text and every original control, border and shadow.
  // Replace only the image rectangle with the live feed at its original paint order.
@@ -87,7 +93,7 @@ function render(){
  if(s.step===2){document.querySelector('#undo').onclick=undoDrawing;document.querySelector('#redo').onclick=redoDrawing;document.querySelector('#pen').onclick=()=>{eraser=false;render();};document.querySelector('#erase').onclick=()=>{eraser=true;render();};syncDrawingTools(svg);}
  document.querySelector('#set-area')?.addEventListener('click',setMendingArea);
  const back=document.querySelector('#back');if(back)back.onclick=()=>{if(s.step>0){if(s.step===3){s.savedShape=null;s.areaSet=false;maskDirty=true;}s.step--;publish();render();}};
- const next=document.querySelector('#next');if(next)next.onclick=async()=>{if([2,3].includes(s.step)&&!hasMendingArea()){toast('Outline the area you’d like to mend.');return;}if(s.step>=4&&s.step<=6){resultURL=await capture();s.step=7;publish();render();return;}if(s.step===7){s.color=0;s.pattern=0;s.patch=0;tileImage=null;tileKey='';s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;undoStack=[];redoStack=[];maskDirty=true;s.step=0;s.savedShape=null;}else s.step++;publish();render();};
+ const next=document.querySelector('#next');if(next)next.onclick=async()=>{if([2,3].includes(s.step)&&!hasMendingArea()){toast('Mark around the area you’d like to mend.');return;}if(s.step>=4&&s.step<=6){resultURL=await capture();s.step=7;publish();render();return;}if(s.step===7){s.color=0;s.pattern=0;s.patch=0;tileImage=null;tileKey='';s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;undoStack=[];redoStack=[];maskDirty=true;s.step=0;s.savedShape=null;}else s.step++;publish();render();};
  if(s.step>=4&&s.step<=6){const key=s.step===4?'color':s.step===5?'pattern':'patch';svg.querySelectorAll('[data-swatch]').forEach(el=>{const selected=+el.dataset.swatch===s[key];el.setAttribute('stroke',selected?'#FF6B43':'#C8BDAA');el.setAttribute('stroke-width',selected?'4':'1');});const count=originalPalettes[key].length;for(let i=0;i<count;i++){const b=document.querySelector('#swatch-'+i);b.setAttribute('aria-pressed',String(s[key]===i));b.onclick=()=>{s[key]=i;publish();render();};}for(let i=4;i<=6;i++){const b=document.querySelector('#tab-'+i);b.setAttribute('aria-pressed',String(s.step===i));b.onclick=()=>{s.step=i;publish();render();};}}
  if(s.step===7){if(!resultURL&&s.savedShape){capture().then(url=>{if(s.step===7&&version===paintVersion){resultURL=url;render();}});}if(resultURL){const image=document.createElementNS('http://www.w3.org/2000/svg','image');image.setAttribute('href',resultURL);image.setAttribute('data-result','true');image.setAttribute('x','32');image.setAttribute('y','32');image.setAttribute('width','329');image.setAttribute('height','503.044');photo.after(image);canvas=null;}document.querySelector('#save').onclick=async()=>{resultURL=resultURL||await capture();save();};// Physical-size pattern printing will be connected later.
  const printArtwork=svg.querySelector('[data-layout-footer]>g');
@@ -95,7 +101,7 @@ function render(){
  fitFrame();
 }
 const EXAMPLE_AREA="M125.87 389.425C102.927 449.171 98.9329 457.027 76.5 447C61.402 440.252 60.4181 435.41 78.5 382.5C93.3733 338.979 95.9999 321.103 122.5 331.002C140.322 337.659 140.807 350.527 125.87 389.425Z";
-let undoStack=[],redoStack=[],sliderOpen=new URLSearchParams(location.search).get('screen')==='8',activePointer=null;
+let undoStack=[],redoStack=[],activePointer=null;
 const maskCanvas=document.createElement('canvas');maskCanvas.width=786;maskCanvas.height=1200;
 const maskContext=maskCanvas.getContext('2d',{willReadFrequently:true});const paintCanvas=document.createElement('canvas');paintCanvas.width=786;paintCanvas.height=1200;const paintContext=paintCanvas.getContext('2d');let maskDirty=true;
 function drawingSnapshot(){return structuredClone({paths:s.paths,strokes:s.strokes||[],exampleArea:!!s.exampleArea,areaSet:!!s.areaSet,damageSelection:s.damageSelection||[],areaPreset:s.areaPreset,damageMarginPx:s.damageMarginPx});}
@@ -106,20 +112,7 @@ function recordDrawing(){undoStack.push(drawingSnapshot());if(undoStack.length>8
 function syncDrawingTools(svg){
  for(const [id,index,enabled] of [['undo',2,undoStack.length>0],['redo',3,redoStack.length>0]]){const button=document.querySelector('#'+id);button.disabled=!enabled;const group=svg.querySelector(`[filter^="url(#filter${index}_d"]`);const paths=group?.querySelectorAll('path');if(paths?.length)paths[paths.length-1].setAttribute('opacity',enabled?'1':'.35');}
  for(const [id,index,selected]of[['pen',5,!eraser],['erase',7,eraser]]){const button=document.querySelector('#'+id);button.setAttribute('aria-pressed',String(selected));const group=svg.querySelector(`[filter^="url(#filter${index}_"]`);group?.querySelector('path[fill]')?.setAttribute('fill-opacity',selected?'1':'.7');group?.querySelector('path[stroke]')?.setAttribute('stroke',selected?'#DBD2C2':'#FFFCF7');}
- thicknessGroup=svg.querySelector('[filter^="url(#filter0_d"]');thicknessCircle=thicknessGroup?.querySelector('circle');if(thicknessGroup){thicknessGroup.removeAttribute('transform');thicknessGroup.style.transform=thicknessCarry||`translateX(${sliderOpen?40:0}px)`;thicknessGroup.classList.add('thickness-visual');if(thicknessCarry)thicknessGroup.getBoundingClientRect();}syncThickness();
- const collapsed=document.querySelector('#thickness-toggle'),slider=document.querySelector('#thickness');const openThickness=()=>{sliderOpen=true;syncThickness();};collapsed.onpointerdown=e=>{if(e.button>0)return;e.preventDefault();openThickness();slider.setPointerCapture(e.pointerId);};collapsed.onclick=e=>{if(e.detail===0){openThickness();slider.focus();}};
- function setFromPointer(e){const r=document.querySelector('.shell').getBoundingClientRect(),y=(e.clientY-r.top)/phoneScale,{top,bottom}=thicknessBounds();s.brushSize=64**Math.max(0,Math.min(1,(bottom-y)/(bottom-top)));syncThickness();}
- slider.onpointerdown=e=>{e.preventDefault();e.stopPropagation();slider.setPointerCapture(e.pointerId);setFromPointer(e);};slider.onpointermove=e=>{if(slider.hasPointerCapture(e.pointerId))setFromPointer(e);};slider.onpointerup=e=>{if(slider.hasPointerCapture(e.pointerId))slider.releasePointerCapture(e.pointerId);sliderOpen=false;syncThickness();publish();};slider.onpointercancel=()=>{sliderOpen=false;syncThickness();publish();};slider.onkeydown=e=>{if(['ArrowUp','ArrowRight','ArrowDown','ArrowLeft','Home','End','Escape'].includes(e.key)){e.preventDefault();if(e.key==='Escape')sliderOpen=false;else if(e.key==='Home')s.brushSize=1;else if(e.key==='End')s.brushSize=64;else s.brushSize=Math.max(1,Math.min(64,s.brushSize+(['ArrowUp','ArrowRight'].includes(e.key)?2:-2)));syncThickness();publish();}};
-}
-let thicknessGroup=null,thicknessCircle=null,thicknessCarry=null;
-function thicknessBounds(){return {top:92,bottom:Math.min(494,Math.max(150,cameraViewport.height-112))};}
-function syncThickness(){
- const {top,bottom}=thicknessBounds();
- if(thicknessGroup){thicknessGroup.style.transform=`translateX(${sliderOpen?40:0}px)`;const triangle=thicknessGroup.querySelector('path');if(triangle){triangle.dataset.originalD??=triangle.getAttribute('d');triangle.setAttribute('d',triangle.dataset.originalD.replace('508L',`${bottom+14}L`));}}
- thicknessCircle?.setAttribute('cy',String(bottom-Math.log(Math.max(1,s.brushSize))/Math.log(64)*(bottom-top)));
- const slider=document.querySelector('#thickness'),toggle=document.querySelector('#thickness-toggle');
- if(slider){slider.style.height=bottom-top+26+'px';slider.hidden=!sliderOpen;slider.setAttribute('aria-valuenow',String(Math.round(s.brushSize)));slider.setAttribute('aria-valuetext',Math.round(s.brushSize)+' pixels');}
- if(toggle){toggle.style.height=bottom-top+26+'px';toggle.hidden=sliderOpen;}
+ svg.querySelector('[filter^="url(#filter0_d"]')?.remove();
 }
 
 function bind(){
@@ -130,51 +123,114 @@ function bind(){
   const y=Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height));
   return [x,(cameraViewport.top+y*cameraViewport.height)/600];
  };
- canvas.onpointerdown=e=>{if(s.step!==2||activePointer!==null||e.button>0)return;e.preventDefault();sliderOpen=false;syncThickness();canvas.setPointerCapture(e.pointerId);activePointer=e.pointerId;drawing=true;current=[point(e)];maskDirty=true;};
- canvas.onpointermove=e=>{if(drawing&&e.pointerId===activePointer){const samples=e.getCoalescedEvents?.();for(const p of samples?.length?samples:[e])current.push(point(p));maskDirty=true;}};
- canvas.onpointerup=e=>{if(!drawing||e.pointerId!==activePointer)return;current.push(point(e));recordDrawing();s.areaPreset=null;if(s.step===3){s.step=2;s.areaSet=false;}s.strokes??=[];s.strokes.push({tool:eraser?'eraser':'brush',width:s.brushSize,points:current,closed:false});current=[];drawing=false;activePointer=null;maskDirty=true;publish();render();};
+ canvas.onpointerdown=e=>{if(s.step!==2||activePointer!==null||e.button>0)return;e.preventDefault();canvas.setPointerCapture(e.pointerId);activePointer=e.pointerId;drawing=true;eraseRecorded=false;current=[point(e)];if(eraser)eraseAreaAt(point(e));maskDirty=true;};
+ canvas.onpointermove=e=>{if(drawing&&e.pointerId===activePointer){const samples=e.getCoalescedEvents?.();for(const p of samples?.length?samples:[e]){const at=point(p);if(eraser)eraseAreaAt(at);else current.push(at);}maskDirty=true;}};
+ canvas.onpointerup=e=>{if(!drawing||e.pointerId!==activePointer)return;if(eraser){eraseAreaAt(point(e));current=[];drawing=false;activePointer=null;maskDirty=true;publish();render();return;}current.push(point(e));recordDrawing();s.areaPreset=null;if(s.step===3){s.step=2;s.areaSet=false;}s.strokes??=[];s.strokes.push({tool:'brush',width:s.brushSize,points:current,closed:false});current=[];drawing=false;activePointer=null;maskDirty=true;publish();render();};
  canvas.onpointercancel=e=>{if(e.pointerId!==activePointer)return;current=[];drawing=false;activePointer=null;maskDirty=true;};canvas.onlostpointercapture=canvas.onpointercancel;
 }
-function contourArea(points){return Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)/2)*393*600;}
-function traceSmoothArea(c,points){
- // Sample the entire closed outline by distance so slow finger movements and
- // the join between the first and last touch get the same amount of smoothing.
- const vertices=points.map(([x,y])=>[x*786,y*1200]);
- const ends=[];
- let perimeter=0;
- for(let i=0;i<vertices.length;i++){
-  const a=vertices[i],b=vertices[(i+1)%vertices.length];
-  perimeter+=Math.hypot(b[0]-a[0],b[1]-a[1]);
-  ends.push(perimeter);
+const eraseCanvas=document.createElement('canvas');eraseCanvas.width=786;eraseCanvas.height=1200;
+const eraseContext=eraseCanvas.getContext('2d',{willReadFrequently:true});let eraseRecorded=false;
+function eraseAreaAt(point){
+ const c=eraseContext,x=point[0]*786,y=point[1]*1200;
+ const hit=paint=>{
+  c.clearRect(0,0,786,1200);c.fillStyle=c.strokeStyle='#fff';c.lineWidth=20;c.lineJoin=c.lineCap='round';paint(c);
+  const left=Math.max(0,Math.floor(x)-8),top=Math.max(0,Math.floor(y)-8),w=Math.min(17,786-left),h=Math.min(17,1200-top);
+  const pixels=c.getImageData(left,top,w,h).data;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>32)return true;return false;
+ };
+ const remove=action=>{if(!eraseRecorded){recordDrawing();eraseRecorded=true;}action();s.areaPreset=null;s.savedShape=null;s.areaSet=false;maskDirty=true;};
+ for(let i=(s.strokes||[]).length-1;i>=0;i--){const stroke=s.strokes[i];if(stroke.tool==='eraser')continue;
+  if(hit(c=>{strokeMask(c,stroke,true);strokeMask(c,stroke,false);})){remove(()=>s.strokes.splice(i,1));return true;}
  }
- const count=Math.max(16,Math.ceil(perimeter/10));
- const samples=[];
- let edge=0;
- for(let i=0;i<count;i++){
-  const distance=perimeter*i/count;
-  while(edge<ends.length-1&&ends[edge]<=distance)edge++;
-  const a=vertices[edge],b=vertices[(edge+1)%vertices.length];
-  const start=edge?ends[edge-1]:0;
-  const t=(distance-start)/(ends[edge]-start);
-  samples.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);
- }
- const weights=[1,4,6,4,1];
- const curve=samples.map((_,i)=>{
-  let x=0,y=0;
-  for(let j=0;j<weights.length;j++){
-   const p=samples[(i+j-2+count)%count];
-   x+=p[0]*weights[j];y+=p[1]*weights[j];
-  }
-  return [x/16,y/16];
- });
- const first=curve[0],last=curve[count-1];
- c.beginPath();c.moveTo((first[0]+last[0])/2,(first[1]+last[1])/2);
- curve.forEach(([x,y],i)=>{
-  const next=curve[(i+1)%count];
-  c.quadraticCurveTo(x,y,(x+next[0])/2,(y+next[1])/2);
- });
- c.closePath();
+ for(let i=s.paths.length-1;i>=0;i--)if(hit(c=>{traceSmoothArea(c,s.paths[i]);c.fill();shape(c,s.paths[i],786,1200);c.stroke();})){remove(()=>s.paths.splice(i,1));return true;}
+ if(s.exampleArea&&hit(c=>{c.save();c.scale(2,2);c.translate(0,-60);c.fill(new Path2D(EXAMPLE_AREA));c.stroke(new Path2D(EXAMPLE_AREA));c.restore();})){remove(()=>s.exampleArea=false);return true;}
+ for(const region of damageProfile?.regions||[])if(s.damageSelection?.includes(region.id)&&hit(c=>{shape(c,region.points,786,1200);c.fill();c.stroke();})){remove(()=>s.damageSelection=s.damageSelection.filter(id=>id!==region.id));return true;}
+ return false;
 }
+function contourArea(points){return Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)/2)*393*600;}
+function trimClosedLoop(vertices){
+ // Find a real closure in the open gesture, before inventing a final closing
+ // line. A substantial loop followed by an overshoot should not include its tail.
+ const stride=Math.max(1,Math.ceil(vertices.length/512)),v=vertices.filter((_,i)=>i%stride===0||i===vertices.length-1);
+ const lengths=[0];for(let i=1;i<v.length;i++)lengths.push(lengths.at(-1)+Math.hypot(v[i][0]-v[i-1][0],v[i][1]-v[i-1][1]));
+ const total=lengths.at(-1);if(total<20)return null;
+ const cross=(a,b)=>a[0]*b[1]-a[1]*b[0];let best=null;
+ for(let i=0;i<v.length-3&&lengths[i]<total*.22;i++)for(let j=i+3;j<v.length-1;j++){
+  if(lengths[j+1]-lengths[i]<total*.65)continue;
+  const a=v[i],b=v[j],r=[v[i+1][0]-a[0],v[i+1][1]-a[1]],t=[v[j+1][0]-b[0],v[j+1][1]-b[1]],d=cross(r,t);
+  if(Math.abs(d)<1e-8)continue;
+  const offset=[b[0]-a[0],b[1]-a[1]],u=cross(offset,t)/d,w=cross(offset,r)/d;
+  if(u<-.00001||u>1.00001||w<-.00001||w>1.00001)continue;
+  const tail=total-(lengths[j]+w*(lengths[j+1]-lengths[j])),head=lengths[i]+u*(lengths[i+1]-lengths[i]);
+  if(head+tail>total*.32||head+tail<Math.max(6,total*.01))continue;
+  const at=[a[0]+u*r[0],a[1]+u*r[1]],loop=[at,...v.slice(i+1,j+1)];
+  const area=Math.abs(loop.reduce((sum,p,k)=>sum+cross(p,loop[(k+1)%loop.length]),0))/2;
+  if(area>24&&(!best||area>best.area))best={vertices:loop,area};
+ }
+ return best?.vertices||null;
+}
+function roundedAreaPoints(points){
+ // Keep drawing order and broad concavities. Only bridge short, narrow
+ // excursions, then smooth uniformly by distance (including the closing join).
+ let vertices=[];
+ for(const [x,y] of points){const p=[x*786,y*1200];if(!vertices.length||Math.hypot(p[0]-vertices.at(-1)[0],p[1]-vertices.at(-1)[1])>.1)vertices.push(p);}
+ if(vertices.length<3)return vertices;
+ const loop=trimClosedLoop(vertices);if(loop)vertices=loop;
+ function resample(curve){
+  const ends=[];let length=0;
+  curve.forEach((a,i)=>{const b=curve[(i+1)%curve.length];length+=Math.hypot(a[0]-b[0],a[1]-b[1]);ends.push(length);});
+  if(length<1)return {curve,length,step:1};
+  const count=Math.min(1024,Math.max(24,Math.ceil(length/3))),step=length/count;let edge=0;
+  const sampled=Array.from({length:count},(_,i)=>{
+   const distance=i*step;while(edge<ends.length-1&&ends[edge]<=distance)edge++;
+   const a=curve[edge],b=curve[(edge+1)%curve.length],start=edge?ends[edge-1]:0,t=(distance-start)/(ends[edge]-start||1);
+   return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+  });return {curve:sampled,length,step};
+ }
+ let sampled=resample(vertices),curve=sampled.curve;
+ const width=Math.max(...vertices.map(p=>p[0]))-Math.min(...vertices.map(p=>p[0])),height=Math.max(...vertices.map(p=>p[1]))-Math.min(...vertices.map(p=>p[1]));
+ const neck=Math.max(6,Math.min(26,Math.min(width,height)*.08));
+ const maxSpan=Math.floor(Math.min(sampled.length*.14,neck*8)/sampled.step);
+ const removed=new Set(),count=curve.length;
+ // Test cyclic intervals so a finger lift near the starting point is no exception.
+ for(let i=0;i<count;i++){
+  if(removed.has(i))continue;
+  let bridge=0;
+  for(let span=3;span<=maxSpan;span++){
+   const j=(i+span)%count;if(removed.has(j))break;
+   const chord=Math.hypot(curve[i][0]-curve[j][0],curve[i][1]-curve[j][1]),arc=span*sampled.step;
+   if(chord<neck&&arc>Math.max(neck*2,chord*3))bridge=span;
+  }
+  for(let k=1;k<bridge;k++)removed.add((i+k)%count);
+ }
+ curve=curve.filter((_,i)=>!removed.has(i));sampled=resample(curve);curve=sampled.curve;
+ // Use the same contour for every shape. Increase rounding only near sharp
+ // turns, with a gradual transition back to the lightly smoothed outline.
+ const size=Math.min(width,height),base=Math.max(3,Math.min(14,size*.035)),corner=Math.max(base,Math.min(44,size*.115));
+ const window=Math.max(2,Math.round(Math.min(65,size*.14)/sampled.step)),n=curve.length;
+ const strengths=curve.map((p,i)=>{
+  const a=curve[(i-window+n)%n],b=curve[(i+window)%n],u=[p[0]-a[0],p[1]-a[1]],v=[b[0]-p[0],b[1]-p[1]];
+  const d=Math.hypot(...u)*Math.hypot(...v);if(d<1e-6)return 1;
+  const turn=Math.acos(Math.max(-1,Math.min(1,(u[0]*v[0]+u[1]*v[1])/d)));
+  return Math.max(0,Math.min(1,(turn-.55)/1.25));
+ });
+ const transition=Math.max(2,Math.round(window*.6));
+ return curve.map((_,i)=>{
+  let strength=0,blend=0;
+  for(let j=-transition;j<=transition;j++){const w=transition+1-Math.abs(j);strength+=strengths[(i+j+n)%n]*w;blend+=w;}
+  const sigma=(base+(corner-base)*strength/blend)/sampled.step,radius=Math.ceil(sigma*3);
+  let x=0,y=0,total=0;
+  for(let j=-radius;j<=radius;j++){
+   const weight=Math.exp(-j*j/(2*sigma*sigma)),p=curve[((i+j)%n+n)%n];x+=p[0]*weight;y+=p[1]*weight;total+=weight;
+  }return [x/total,y/total];
+ });
+}
+function traceSmoothArea(c,points){
+ const curve=roundedAreaPoints(points);if(curve.length<3)return;
+ const first=curve[0],last=curve.at(-1);
+ c.beginPath();c.moveTo((first[0]+last[0])/2,(first[1]+last[1])/2);
+ curve.forEach(([x,y],i)=>{const next=curve[(i+1)%curve.length];c.quadraticCurveTo(x,y,(x+next[0])/2,(y+next[1])/2);});c.closePath();
+}
+
 function strokeMask(c,stroke,filled=false){
  const points=stroke.points;
  if(!points.length)return;
@@ -195,11 +251,11 @@ function strokeMask(c,stroke,filled=false){
  }
  c.restore();
 }
-function updateDrawingMask(){if(!maskDirty)return;const c=maskContext;c.clearRect(0,0,786,1200);c.fillStyle=c.strokeStyle='#fff';const filled=!!s.areaSet;if(filled&&s.damageSelection?.length&&damageProfile){for(const region of damageProfile.regions){if(!s.damageSelection.includes(region.id))continue;shape(c,region.points,786,1200);c.fill();c.lineWidth=(s.damageMarginPx??damageProfile.margin.cssPixels)*4;c.lineJoin=c.lineCap='round';c.stroke();}for(const stroke of s.strokes||[])if(stroke.tool==='eraser')strokeMask(c,stroke,true);if(drawing&&eraser&&current.length)strokeMask(c,{tool:'eraser',width:s.brushSize,points:current},false);maskDirty=false;return;}if(s.exampleArea){c.save();c.scale(2,2);c.translate(0,-60);if(filled)c.fill(new Path2D(EXAMPLE_AREA));else{c.lineWidth=s.brushSize;c.lineJoin=c.lineCap='round';c.stroke(new Path2D(EXAMPLE_AREA));}c.restore();}for(const p of s.paths){shape(c,p,786,1200);if(filled)c.fill();else{c.lineWidth=s.brushSize*2;c.lineJoin=c.lineCap='round';c.stroke();}}for(const stroke of s.strokes||[])strokeMask(c,stroke,filled);if(drawing&&current.length)strokeMask(c,{tool:eraser?'eraser':'brush',width:s.brushSize,points:current},false);maskDirty=false;}
+function updateDrawingMask(){if(!maskDirty)return;const c=maskContext;c.clearRect(0,0,786,1200);c.fillStyle=c.strokeStyle='#fff';const filled=!!s.areaSet;if(filled&&s.damageSelection?.length&&damageProfile){for(const region of damageProfile.regions){if(!s.damageSelection.includes(region.id))continue;shape(c,region.points,786,1200);c.fill();c.lineWidth=(s.damageMarginPx??damageProfile.margin.cssPixels)*4;c.lineJoin=c.lineCap='round';c.stroke();}for(const stroke of s.strokes||[])if(stroke.tool==='eraser')strokeMask(c,stroke,true);if(drawing&&eraser&&current.length)strokeMask(c,{tool:'eraser',width:s.brushSize,points:current},false);maskDirty=false;return;}if(s.exampleArea){c.save();c.scale(2,2);c.translate(0,-60);if(filled)c.fill(new Path2D(EXAMPLE_AREA));else{c.lineWidth=s.brushSize;c.lineJoin=c.lineCap='round';c.stroke(new Path2D(EXAMPLE_AREA));}c.restore();}for(const p of s.paths){if(filled)traceSmoothArea(c,p);else shape(c,p,786,1200);if(filled)c.fill();else{c.lineWidth=s.brushSize*2;c.lineJoin=c.lineCap='round';c.stroke();}}for(const stroke of s.strokes||[])strokeMask(c,stroke,filled);if(drawing&&current.length)strokeMask(c,{tool:'brush',width:s.brushSize,points:current},false);maskDirty=false;}
 function setMendingArea(){
- if(!hasMendingArea()||(!s.exampleArea&&!s.paths.length&&!(s.strokes||[]).some(stroke=>stroke.tool==='brush'&&stroke.points.length>=3&&contourArea(stroke.points)>24))){toast('Outline the area you’d like to mend.');return;}
- s.damageSelection=[];s.areaSet=true;maskDirty=true;if(!hasMendingArea()){s.areaSet=false;maskDirty=true;toast('Outline the area you’d like to mend.');return;}
- sliderOpen=false;s.step=3;publish();render();
+ if(!hasMendingArea()||(!s.exampleArea&&!s.paths.length&&!(s.strokes||[]).some(stroke=>stroke.tool==='brush'&&stroke.points.length>=3&&contourArea(stroke.points)>24))){toast('Mark around the area you’d like to mend.');return;}
+ s.damageSelection=[];s.areaSet=true;maskDirty=true;if(!hasMendingArea()){s.areaSet=false;maskDirty=true;toast('Mark around the area you’d like to mend.');return;}
+ s.step=3;publish();render();
 }
 // Match only the current fixed reference photo; this is a registered map, not an AI detector.
 function matchReferenceDamage(mask,regions){const selected=[];const {width:w,height:h,data}=mask;for(const region of regions){const p=region.points,minX=Math.max(0,Math.floor(Math.min(...p.map(v=>v[0]))*w)),maxX=Math.min(w-1,Math.ceil(Math.max(...p.map(v=>v[0]))*w)),minY=Math.max(0,Math.floor(Math.min(...p.map(v=>v[1]))*h)),maxY=Math.min(h-1,Math.ceil(Math.max(...p.map(v=>v[1]))*h));let samples=0,hits=0;for(let y=minY;y<=maxY;y+=2)for(let x=minX;x<=maxX;x+=2){if(inside([(x+.5)/w,(y+.5)/h],p)){samples++;if(data[(y*w+x)*4+3]>0)hits++;}}if(samples&&hits/samples>=.2)selected.push(region.id);}return selected;}
@@ -224,6 +280,30 @@ function textureThreads(svg,color){
   group.append(layer('#0D1720',width+.28,.32,'translate(0 .24)'),layer(color||original.getAttribute('stroke'),width),layer('#FFFFFF',width*.24,.43,'translate(-.12 -.12)'),layer('url(#thread-fibers)',width*.9));
   original.replaceWith(group);
  }
+}
+function updateThreadTab(svg){
+ const group=svg.querySelector('[data-layout-picker] [filter^="url(#filter1_d"]');if(!group)return;
+ const label=[...group.children].filter(el=>el.tagName.toLowerCase()==='path').at(-1);if(!label)return;
+ const text=document.createElementNS('http://www.w3.org/2000/svg','text');text.setAttribute('x','76.833');text.setAttribute('y','387');text.setAttribute('text-anchor','middle');text.setAttribute('dominant-baseline','central');text.setAttribute('fill',label.getAttribute('fill'));text.style.cssText="font:600 18px 'DM Sans',sans-serif";text.textContent='Thread';label.replaceWith(text);
+}
+async function renderPatchChips(svg,version){
+ const picker=svg.querySelector('[data-layout-picker]');if(!picker)return;
+ picker.querySelectorAll('g[mask],mask[id^="mask"]').forEach(el=>el.remove());
+ const pattern=Number.isInteger(s.pattern)?s.pattern:0;
+ try{
+  if(!tileSources.has(pattern))tileSources.set(pattern,fetch('/assets/figma/pattern-tile-'+pattern+'.svg').then(r=>{if(!r.ok)throw Error();return r.text();}));
+  const file=await tileSources.get(pattern);if(version!==paintVersion||!svg.isConnected)return;
+  const doc=new DOMParser().parseFromString(file,'image/svg+xml'),tile=doc.documentElement;
+  tile.querySelector('[data-fabric]')?.remove();tile.querySelectorAll('g[mask]').forEach(el=>el.removeAttribute('mask'));tile.querySelectorAll('mask').forEach(el=>el.remove());
+  textureThreads(tile,colors[s.color]||'#FFFCF7');
+  const href='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(tile)),ns='http://www.w3.org/2000/svg';
+  const defs=document.createElementNS(ns,'defs');picker.append(defs);
+  for(const swatch of picker.querySelectorAll('[data-swatch]')){
+   const index=Number(swatch.dataset.swatch),id='patch-chip-'+version+'-'+index;
+   const clip=document.createElementNS(ns,'clipPath'),shape=swatch.cloneNode(false);clip.id=id;shape.removeAttribute('data-swatch');shape.setAttribute('fill','#fff');shape.setAttribute('stroke','none');clip.append(shape);defs.append(clip);
+   const image=document.createElementNS(ns,'image');image.setAttribute('href',href);image.setAttribute('x',25+(index%4)*93);image.setAttribute('y',435+Math.floor(index/4)*80);image.setAttribute('width','64');image.setAttribute('height','64');image.setAttribute('clip-path','url(#'+id+')');image.setAttribute('data-patch-pattern',String(pattern));swatch.after(image);
+  }
+ }catch{if(version===paintVersion)toast('Could not load the patch preview. Try selecting a pattern again.');tileSources.delete(pattern);}
 }
 // Width and height of complete repeats measured in each Figma swatch's coordinates.
 const stitchRepeats=[

@@ -64,7 +64,7 @@ function openCalibration(){
  if(!stream||video.readyState<2){toast('Start the camera on the laptop first.');return;}
  if(!calibrationBus){toast('Open the station and projector in Chrome on the same laptop.');return;}
  const dialog=document.createElement('dialog');
- dialog.innerHTML='<h2>Align projector</h2><p>Keep the board flat and the camera fixed. On the phone, go to Color. Open the projector view in full screen using ⛶.</p><label>Spacing <select><option value=".2">Wide</option><option value=".1">Narrow</option></select></label><p role="status"></p><canvas width="786" height="1200" aria-label="Camera view for clicking the projected cross"></canvas><button type="button">Close</button>';
+ dialog.innerHTML='<h2>Align projector</h2><p>Keep the board flat and the camera fixed. On the phone, go to Thread. Open the projector view in full screen using ⛶.</p><label>Spacing <select><option value=".2">Wide</option><option value=".1">Narrow</option></select></label><p role="status"></p><canvas width="786" height="1200" aria-label="Camera view for clicking the projected cross"></canvas><button type="button">Close</button>';
  dialog.querySelector('canvas').style.cssText='display:block;width:auto;max-width:80vw;height:auto;max-height:55vh;cursor:crosshair;margin:8px auto;touch-action:none';
  dialog.style.cssText='max-width:min(460px,92vw);max-height:95vh;overflow:auto';
  document.body.append(dialog);dialog.showModal();
@@ -74,7 +74,7 @@ function openCalibration(){
  function signal(){if(active)calibrationBus.postMessage({kind:'point',point:points[measured.length],token});}
  function next(){
   ready=false;token=crypto.randomUUID();
-  status.textContent='Open the projector view in full screen on this laptop, then go to Color on the phone…';
+  status.textContent='Open the projector view in full screen on this laptop, then go to Thread on the phone…';
   signal();
  }
  function reset(){
