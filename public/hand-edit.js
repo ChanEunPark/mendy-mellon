@@ -15,55 +15,45 @@ function patchHandles(mask){
   left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
  }
  if(right-left<10||bottom-top<10)return null;
- const cx=(left+right)/2,cy=(top+bottom)/2;
- const handles=[[left,Infinity],[right,Infinity],[Infinity,top],[Infinity,bottom]];
- for(let y=top;y<=bottom;y++)for(const i of [0,1]){
-  const x=i?right:left;
-  if(data[4*(w*y+x)+3]>=128&&Math.abs(y-cy)<=Math.abs(handles[i][1]-cy))handles[i]=[x,y];
- }
- for(let x=left;x<=right;x++)for(const i of [2,3]){
-  const y=i===2?top:bottom;
-  if(data[4*(w*y+x)+3]>=128&&Math.abs(x-cx)<=Math.abs(handles[i][0]-cx))handles[i]=[x,y];
- }
- return {handles,cx,cy,edges:[left,right+1,top,bottom+1]};
+ return {edges:[left,right+1,top,bottom+1]};
 }
 function reshapePreview(p){
- const [l,r,t,b]=p.edges,[L,R,T,B]=p.target;
- const xs=[l,p.cx,r],ys=[t,p.cy,b],dx=[L,p.cx,R],dy=[T,p.cy,B];
+ const [left,right,top,bottom]=p.edges;
+ const [x1,x2,y1,y2]=p.target;
  handPaint.clearRect(0,0,786,1200);
- for(let i=0;i<2;i++)for(let j=0;j<2;j++)handPaint.drawImage(maskCanvas,
-  xs[i],ys[j],xs[i+1]-xs[i],ys[j+1]-ys[j],dx[i],dy[j],dx[i+1]-dx[i],dy[j+1]-dy[j]);
- function axis(v,center,lo,hi,newLo,newHi){
-  const a=v<center?lo:hi,b=v<center?newLo:newHi;
-  return center+(v-center)*(b-center)/(a-center);
- }
- p.positions=p.handles.map(([x,y])=>[axis(x,p.cx,l,r,L,R),axis(y,p.cy,t,b,T,B)]);
+ handPaint.drawImage(maskCanvas,left,top,right-left,bottom-top,x1,y1,x2-x1,y2-y1);
+ p.positions=[[x1,y1],[x2,y1],[x1,y2],[x2,y2]];
 }
 function moveHand(p,point,pinched,now=performance.now()){
- if(!point){
-  p.hover=-1;
-  if(now-(p.lastPointAt??-Infinity)>350){p.drag=null;p.armed=null;}
-  return;
- }
- p.lastPointAt=now;
- const dist=p.positions.map(([x,y])=>Math.hypot(point[0]-x,point[1]-y));
- const nearest=dist.indexOf(Math.min(...dist));
- p.hover=dist[nearest]<=38?nearest:-1;
+ if(!point){p.hover=-1;p.drag=null;p.armed=null;return;}
+ const distances=p.positions.map(([x,y])=>Math.hypot(point[0]-x,point[1]-y));
+ const nearest=distances.indexOf(Math.min(...distances));
+ p.hover=distances[nearest]<=38?nearest:-1;
  if(!pinched){
   p.drag=null;
   if(p.hover>=0)p.armed={i:p.hover,at:now};
   return;
  }
  if(!p.drag){
+  // Require a fresh open-hand hover before each grab.
   const armed=p.armed;
-  const i=armed&&now-armed.at<=450&&dist[armed.i]<=85?armed.i:p.hover;
-  if(i<0)return;
-  p.drag={i,start:point[i<2?0:1],edge:p.target[i]};
+  if(!armed||now-armed.at>450||distances[armed.i]>85)return;
+  p.drag={i:armed.i,start:point.slice(),filtered:point.slice(),bounds:p.target.slice()};
   p.armed=null;
  }
- const {i,start,edge}=p.drag,v=edge+point[i<2?0:1]-start;
- const min=[0,p.cx+4,0,p.cy+4],max=[p.cx-4,786,p.cy-4,1200];
- p.target[i]=Math.max(min[i],Math.min(max[i],v));reshapePreview(p);
+ const drag=p.drag;
+ const xEdge=drag.i%2,yEdge=drag.i<2?2:3;
+ const limits=xEdge===0?[0,p.target[1]-10]:[p.target[0]+10,786];
+ const vertical=yEdge===2?[0,p.target[3]-10]:[p.target[2]+10,1200];
+ let changed=false;
+ for(const [axis,edge,[low,high]] of [[0,xEdge,limits],[1,yEdge,vertical]]){
+  drag.filtered[axis]+=(point[axis]-drag.filtered[axis])*0.5;
+  const desired=drag.bounds[edge]+0.8*(drag.filtered[axis]-drag.start[axis]);
+  const next=Math.min(high,Math.max(low,desired));
+  if(Math.abs(next-p.target[edge])<4)continue;
+  p.target[edge]=next;changed=true;
+ }
+ if(changed)reshapePreview(p);
 }
 function showHandHandles(c,p){
  for(let i=0;i<4;i++){
@@ -98,10 +88,10 @@ async function startHandExperiment(){
  if(!stream||video.readyState<2){toast('Start the station camera first.');return;}
  if(!handBus){toast('Use Chrome on the same laptop as the projector.');return;}
  const ui=document.createElement('dialog');
- ui.innerHTML='<h2>Try shaping the patch</h2><p>Open Color on the phone and fullscreen the projector. Hold your hand close to the cloth. Point at a white dot, pinch when it turns coral, then pull when the dot shows a green ring. Open your fingers to release.</p><p role="status">Loading hand tracking…</p><button type="button">End trial and restore patch</button>';
+ ui.innerHTML='<h2>Try shaping the patch</h2><p>Open Color on the phone and fullscreen the projector. Hold your hand close to the cloth. Point at a white corner, pinch when it turns coral, then pull when the dot shows a green ring. Open your fingers to release.</p><p role="status">Loading hand tracking…</p><button type="button">End trial and restore patch</button>';
  ui.style.cssText='max-width:min(400px,90vw);padding:24px';document.body.append(ui);ui.showModal();
  const status=ui.querySelector('[role=status]'),id=crypto.randomUUID();
- let detector=null,timer,lastTime=-1,pinch=false,lastSeen=0;
+ let detector=null,timer,lastTime=-1,pinch=false,closedFrames=0,lastSeen=0;
  handSession=id;
  function ack({data}){if(data.kind==='seen'&&data.id===id)lastSeen=Date.now();}
  handBus.addEventListener('message',ack);
@@ -125,11 +115,12 @@ async function startHandExperiment(){
       const w=video.videoWidth,h=video.videoHeight,scale=Math.max(786/w,1200/h);
       const distance=(a,b)=>Math.hypot((a.x-b.x)*w,(a.y-b.y)*h);
       const ratio=distance(hand[4],hand[8])/Math.max(1,distance(hand[5],hand[17]),distance(hand[0],hand[9]));
-      pinch=ratio<(pinch ? 0.65 : 0.43);
+      closedFrames=ratio<0.39?closedFrames+1:0;
+      pinch=pinch?ratio<0.50:closedFrames>=2;
       point=[(hand[8].x-.5)*w*scale+393,(hand[8].y-.5)*h*scale+600];
-     }else pinch=false;
+     }else{pinch=false;closedFrames=0;}
      handBus.postMessage({kind:'hand',id,point,pinch});
-     status.textContent=Date.now()-lastSeen>2000?'Waiting for a confirmed patch in Color and a fullscreen projector in this Chrome profile.':point?'Hand detected. Pinch a coral dot and pull along its axis.':'Show your hand beside a projected dot.';
+     status.textContent=Date.now()-lastSeen>2000?'Waiting for a confirmed patch in Color and a fullscreen projector in this Chrome profile.':point?'Hand detected. Pinch a coral corner and drag it to resize.':'Show your hand beside a projected dot.';
     }
     timer=setTimeout(tick,75);
    }catch{handBus.postMessage({kind:'stop',id});status.textContent='Tracking stopped. End the trial and restart the station camera.';}
