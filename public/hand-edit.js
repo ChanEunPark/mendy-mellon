@@ -39,16 +39,28 @@ function reshapePreview(p){
  }
  p.positions=p.handles.map(([x,y])=>[axis(x,p.cx,l,r,L,R),axis(y,p.cy,t,b,T,B)]);
 }
-function moveHand(p,point,pinched){
- if(!point){p.drag=null;p.hover=-1;p.closed=true;return;}
- const dist=p.positions.map(([x,y])=>Math.hypot(point[0]-x,point[1]-y));
- p.hover=dist.indexOf(Math.min(...dist));if(dist[p.hover]>38)p.hover=-1;
- if(!pinched)p.drag=null;
- if(pinched&&!p.closed&&p.hover>=0){
-  const i=p.hover;p.drag={i,start:point[i<2?0:1],edge:p.target[i]};
+function moveHand(p,point,pinched,now=performance.now()){
+ if(!point){
+  p.hover=-1;
+  if(now-(p.lastPointAt??-Infinity)>350){p.drag=null;p.armed=null;}
+  return;
  }
- p.closed=pinched;
- if(!p.drag)return;
+ p.lastPointAt=now;
+ const dist=p.positions.map(([x,y])=>Math.hypot(point[0]-x,point[1]-y));
+ const nearest=dist.indexOf(Math.min(...dist));
+ p.hover=dist[nearest]<=38?nearest:-1;
+ if(!pinched){
+  p.drag=null;
+  if(p.hover>=0)p.armed={i:p.hover,at:now};
+  return;
+ }
+ if(!p.drag){
+  const armed=p.armed;
+  const i=armed&&now-armed.at<=450&&dist[armed.i]<=85?armed.i:p.hover;
+  if(i<0)return;
+  p.drag={i,start:point[i<2?0:1],edge:p.target[i]};
+  p.armed=null;
+ }
  const {i,start,edge}=p.drag,v=edge+point[i<2?0:1]-start;
  const min=[0,p.cx+4,0,p.cy+4],max=[p.cx-4,786,p.cy-4,1200];
  p.target[i]=Math.max(min[i],Math.min(max[i],v));reshapePreview(p);
@@ -56,7 +68,8 @@ function moveHand(p,point,pinched){
 function showHandHandles(c,p){
  for(let i=0;i<4;i++){
   const [x,y]=p.positions[i];
-  c.beginPath();c.arc(x,y,8,0,2*Math.PI);c.fillStyle=p.drag?.i===i||p.hover===i?'#ff693f':'white';c.fill();
+  c.beginPath();c.arc(x,y,8,0,2*Math.PI);c.fillStyle=p.drag?.i===i?'#60ffad':p.hover===i?'#ff693f':'white';c.fill();
+  if(p.drag?.i===i){c.beginPath();c.arc(x,y,15,0,2*Math.PI);c.lineWidth=3;c.strokeStyle='#60ffad';c.stroke();c.beginPath();c.arc(x,y,8,0,2*Math.PI);}
   c.lineWidth=2;c.strokeStyle='#503323';c.stroke();
  }
 }
@@ -73,7 +86,7 @@ if(handBus&&handEditMode==='projector')handBus.onmessage=({data:m})=>{
  if(handPreview?.id!==m.id||handPreview.selection!==selection){
   updateDrawingMask();const geometry=patchHandles(maskContext.getImageData(0,0,786,1200));
   if(!geometry)return;
-  handPreview={...geometry,id:m.id,selection,target:geometry.edges.slice(),closed:true,drag:null,hover:-1};
+  handPreview={...geometry,id:m.id,selection,target:geometry.edges.slice(),armed:null,drag:null,hover:-1};
   reshapePreview(handPreview);
  }
  handPreview.at=Date.now();moveHand(handPreview,m.point,m.pinch);
@@ -85,7 +98,7 @@ async function startHandExperiment(){
  if(!stream||video.readyState<2){toast('Start the station camera first.');return;}
  if(!handBus){toast('Use Chrome on the same laptop as the projector.');return;}
  const ui=document.createElement('dialog');
- ui.innerHTML='<h2>Try shaping the patch</h2><p>Open Color on the phone and fullscreen the projector. Hold your hand close to the cloth. Point at a white dot, pinch when it turns coral, then pull. Open your fingers to release.</p><p role="status">Loading hand tracking…</p><button type="button">End trial and restore patch</button>';
+ ui.innerHTML='<h2>Try shaping the patch</h2><p>Open Color on the phone and fullscreen the projector. Hold your hand close to the cloth. Point at a white dot, pinch when it turns coral, then pull when the dot shows a green ring. Open your fingers to release.</p><p role="status">Loading hand tracking…</p><button type="button">End trial and restore patch</button>';
  ui.style.cssText='max-width:min(400px,90vw);padding:24px';document.body.append(ui);ui.showModal();
  const status=ui.querySelector('[role=status]'),id=crypto.randomUUID();
  let detector=null,timer,lastTime=-1,pinch=false,lastSeen=0;
@@ -111,8 +124,8 @@ async function startHandExperiment(){
      if(hand){
       const w=video.videoWidth,h=video.videoHeight,scale=Math.max(786/w,1200/h);
       const distance=(a,b)=>Math.hypot((a.x-b.x)*w,(a.y-b.y)*h);
-      const ratio=distance(hand[4],hand[8])/Math.max(1,distance(hand[5],hand[17]));
-      pinch=ratio<(pinch ? 0.47 : 0.30);
+      const ratio=distance(hand[4],hand[8])/Math.max(1,distance(hand[5],hand[17]),distance(hand[0],hand[9]));
+      pinch=ratio<(pinch ? 0.65 : 0.43);
       point=[(hand[8].x-.5)*w*scale+393,(hand[8].y-.5)*h*scale+600];
      }else pinch=false;
      handBus.postMessage({kind:'hand',id,point,pinch});
