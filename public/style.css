@@ -22,3 +22,34 @@ html.phone-mode,html.phone-mode body{height:100%;overflow:hidden;overscroll-beha
 .phone-mode #app{height:100dvh;min-height:0;overflow:hidden;padding:0}
 .phone-mode .phone-viewport{position:fixed;touch-action:none;overflow:hidden}
 .camera-instruction{position:absolute;left:16px;width:361px;min-height:80px;max-height:80px;margin:0;padding:12px 20px;display:flex;align-items:center;justify-content:center;text-align:center;border-radius:32px;background:rgba(255,252,247,.55);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);color:#000;font-family:Arial,sans-serif;font-size:16px;font-weight:400;line-height:24px;box-shadow:0 4px 8px #0000001a;touch-action:none;pointer-events:auto}
+
+/* Figma 3098:2834: inner Linen/4 stroke on the alignment instruction card. */
+.camera-instruction--alignment{font-family:'DM Sans',sans-serif;font-weight:600;box-shadow:inset 0 0 0 1px #EAE2D5,0 4px 8px #0000001a}
+
+/* Figma 3126:2650 / 2936 / 2948. Projector controls stay in display space. */
+.projector-hand-ui{position:fixed;z-index:2;pointer-events:none;transform-origin:top left;width:912px;height:573px;font-family:'DM Sans',sans-serif}
+.projector-hand-action{position:absolute;left:50%;top:470px;transform:translateX(-50%);height:52px;padding:12px 20px;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:22px;background:#EE754E;color:#FFFCF7;font-family:inherit;font-size:18px;font-weight:600;line-height:28px;white-space:nowrap;pointer-events:auto;box-shadow:0 1px 2px #25231f0d}
+.projector-hand-action.is-hovered{outline:3px solid #FFFCF7;outline-offset:5px}
+.projector-hand-action:disabled{opacity:.65}
+.projector-hand-instruction{position:absolute;left:50%;top:500px;transform:translateX(-50%);width:361px;height:58px;display:flex;align-items:center;justify-content:center;margin:0;border:1px solid #EAE2D5;border-radius:32px;background:#FFFCF7;color:#000;font-size:16px;font-weight:600;line-height:24px}
+.projector-hand-icon{width:20px;height:20px;flex:none}
+
+/* Keep studio settings beside the garment rather than centered over it. */
+.settings{justify-items:end}
+
+/* Shared instruction cards: Figma 3098:2827, 2823, 2831, 2835 and 2832. */
+.camera-instruction{height:82px;min-height:82px;max-height:82px;padding:16px;font-family:'DM Sans',sans-serif;font-weight:600;background:rgba(255,252,247,.5);border:1px solid #EAE2D5;box-shadow:0 0 7px #00000026}
+.camera-instruction--drawing{height:58px;min-height:58px;max-height:58px}
+/* Figma Hand Indicator: 36px Pine/5 glow, positioned at the tracked fingertip. */
+.projector-hand-indicator{position:fixed;z-index:4;width:36px;height:36px;border-radius:50%;background:#388F72;filter:blur(15px);transform:translate(-50%,-50%);pointer-events:none}
+.projector-hand-indicator[hidden]{display:none}
+.projector-hand-instruction{top:487px;width:434px;height:70px;padding:16px;gap:60px;justify-content:space-between;border:1px solid #EAE2D5;box-shadow:0 0 7px #00000026;white-space:nowrap}
+.projector-hand-instruction span{flex:1}
+.projector-hand-cancel{height:36px;padding:8px 14px;border:0;border-radius:18px;background:#DBD2C2;color:#464037;font-family:inherit;font-size:16px;font-weight:600;line-height:20px;pointer-events:auto;cursor:pointer;box-shadow:0 1px 2px #25231f0d}
+.projector-hand-confirm{position:absolute;left:50%;top:470px;transform:translateX(-50%);display:flex;align-items:center;gap:16px}
+.projector-hand-confirm .projector-hand-action{position:static;transform:none}
+.projector-hand-cancel.is-hovered{outline:3px solid #FFFCF7;outline-offset:5px}
+/* Figma 3126:2948: confirmation actions share the 52px large-button size. */
+.projector-hand-confirm .projector-hand-cancel{height:52px;min-width:101px;padding:12px 20px;border:1px solid #FFF7F0;border-radius:22px;background:#FFF7F0;color:#AF693E;font-size:18px;line-height:28px}
+
+.projector-hand-instruction{gap:20px}

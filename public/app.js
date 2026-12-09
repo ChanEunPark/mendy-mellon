@@ -10,7 +10,12 @@ document.documentElement.classList.toggle('phone-mode',!['camera','setup','proje
 
 function toast(t){const e=document.querySelector('#toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.style.opacity=0,3500);}
 function publish(){fetch('/state',{method:'POST',body:JSON.stringify({...s,role:mode||'phone'})}).catch(()=>toast('Connection lost. Check the studio server.'));}
-const events=new EventSource('/events');let initialized=false;events.onmessage=e=>{const v=JSON.parse(e.data);if(v.source==='demo')v.source='remote';if(!v.paths){initialized=true;return;}if(mode==='projector'){s=v;maskDirty=true;return;}if(['camera','setup'].includes(mode)&&v.role==='phone'){s={...v,cal:v.cal||s.cal};return;}if(initialized&&v.role==='setup'&&v.areaPreset){s={...s,...v};maskDirty=true;render();return;}if(initialized){s.cal=v.cal||s.cal;if(['setup','camera'].includes(v.role)&&s.source!==v.source){s.source=v.source;render();}}if(!initialized){initialized=true;if(v.source)s.source=v.source;if(v.cal)s.cal=v.cal;render();}};
+const events=new EventSource('/events');let initialized=false;events.onmessage=e=>{const v=JSON.parse(e.data);if(v.source==='demo')v.source='remote';if(!v.paths){initialized=true;return;}if(!initialized&&v.savedShape&&!new URLSearchParams(location.search).has('screen')&&!new URLSearchParams(location.search).has('preset')){
+ initialized=true;s=v;maskDirty=true;render();return;
+}
+if(mode==='projector'){s=v;maskDirty=true;return;}
+if(shapeSelection(s)===shapeSelection(v)){s.savedShape=v.savedShape;}
+if(['camera','setup'].includes(mode)&&v.role==='phone'){s={...v,cal:v.cal||s.cal};return;}if(initialized&&v.role==='setup'&&v.areaPreset){s={...s,...v};maskDirty=true;render();return;}if(initialized){s.cal=v.cal||s.cal;if(['setup','camera'].includes(v.role)&&s.source!==v.source){s.source=v.source;render();}}if(!initialized){initialized=true;if(v.source)s.source=v.source;if(v.cal)s.cal=v.cal;render();}};
 const frameNames=['tutorial','alignment','draw','area','color','pattern','patch','result'];
 const frameMarkup={};let damageProfile=null,originalPalettes,frameReady=false,paintVersion=0;
 const frameAssets=Promise.all([fetch('/assets/figma/damage-regions.json').then(r=>r.json()).then(p=>{damageProfile=p;maskDirty=true;}),...[...frameNames,'drawn'].map(async name=>{frameMarkup[name]=await(await fetch('/assets/figma/'+name+'.svg')).text();}),fetch('/assets/figma/palettes.json').then(r=>r.json()).then(p=>{originalPalettes=p;colors.splice(0,colors.length,...p.color.map(x=>x.fill));patches.splice(0,patches.length,...p.patch.map(x=>x.fill));})]).then(()=>{frameReady=true;const preset=new URLSearchParams(location.search).get('preset');if(preset&&mode!=='projector'){applyAreaPreset(preset);for(const key of ['color','pattern','patch']){const value=new URLSearchParams(location.search).get(key);if(value!==null&&/^\d+$/.test(value)&&Number(value)<16)s[key]=Number(value);}if(new URLSearchParams(location.search).get('screen')==='3')s.step=3;publish();}render();});
@@ -33,7 +38,7 @@ function fitFrame(){
   const cameraHeight=Math.min(600,Math.max(100,designHeight-112));cameraViewport={height:cameraHeight,top:(600-cameraHeight)/2};
   const fo=svg.querySelector('foreignObject[data-live-camera]');if(fo)fo.setAttribute('height',cameraHeight);
   if(canvas){const newHeight=Math.round(cameraHeight*2);if(canvas.height!==newHeight)canvas.height=newHeight;}
-  const caption=document.querySelector('.camera-instruction');if(caption)caption.style.top=cameraHeight-96+'px';
+  const caption=document.querySelector('.camera-instruction');if(caption)caption.style.top=cameraHeight-(s.step===2?58:82)-16+'px';
  }else cameraViewport={height:600,top:0};
  if(s.step>=4&&s.step<=6){svg.querySelector('[data-layout-picker]')?.setAttribute('transform',`translate(0 ${delta})`);for(const b of frame.querySelectorAll('[id^="tab-"],[id^="swatch-"]')){b.dataset.originalTop??=parseFloat(b.style.top);b.style.top=Number(b.dataset.originalTop)+delta+'px';}}
  if(s.step===7){const previewHeight=Math.min(503.044,Math.max(80,designHeight-252));svg.querySelector('foreignObject[data-live-camera]')?.setAttribute('height',previewHeight);svg.querySelector('image[data-result]')?.setAttribute('height',previewHeight);}
@@ -53,14 +58,14 @@ function render(){
  const hasDrawing=s.paths.length>0||s.exampleArea||(s.strokes||[]).some(stroke=>stroke.tool==='brush');
  const name=s.step===2&&hasDrawing?'drawn':frameNames[s.step],version=++paintVersion;
  const footerX=s.step>=4&&s.step<=6?17:16,footerY=s.step>=4&&s.step<=6?771:771.589;
- const instructions=['Use the clips to secure your garment to the rack.','Make sure your garment is flat and fully visible within the frame.',"Draw a circle around the area you’d like to mend.","Check that the highlighted area covers everything you'd like to mend.",'Color','Pattern','Patch',''];
+ const instructions=['Use the clips to secure your garment to the rack.','Make sure your garment is flat and fully visible within the frame.',"Outline the area you’d like to mend.","Check that the highlighted area covers everything you'd like to mend.",'Color','Pattern','Patch',''];
  let controls=s.step===7?'':hotspot('Back','back',footerX,footerY,180.5,48)+(s.step===2?hotspot(hasDrawing?'Set Area':'Next','set-area',footerX+180.5,footerY,180.5,48):hotspot('Next','next',footerX+180.5,footerY,180.5,48));
  if(s.step===2)controls+=`<button class="hotspot" id="thickness-toggle" aria-label="Adjust brush thickness" style="left:0;top:80px;width:24px;height:428px"></button><div class="thickness-input" id="thickness" role="slider" tabindex="0" aria-label="Brush thickness" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="64" hidden></div>`+hotspot('Undo','undo',16,16,44,40)+hotspot('Redo','redo',60,16,44,40)+hotspot('Draw','pen',289,16,40,40)+hotspot('Erase','erase',337,16,40,40);
  if(s.step>=4&&s.step<=6){const tabY=363;['Color','Pattern','Patch'].forEach((label,i)=>{controls+=hotspot(label,'tab-'+(i+4),17+i*119.6667,tabY,119.6667,48);});const count=originalPalettes[s.step===4?'color':s.step===5?'pattern':'patch'].length,baseY=435;for(let i=0;i<count;i++)controls+=hotspot((s.step===4?'Color ':s.step===5?names[i]:'Patch ')+(s.step===5?'':i+1),'swatch-'+i,25+(i%4)*93,baseY+Math.floor(i/4)*80,64,64);}
  if(s.step===7)controls+=hotspot('Print','print',16,706,361,52)+hotspot('Save Image','save',16,768,361,52);
  app.innerHTML=`<div class="phone-viewport"><section class="shell" aria-label="${instructions[s.step]||'Mending reference'}"><div class="figma-art" aria-hidden="true">${frameMarkup[name]}</div><div class="hit-targets">${controls}</div><p class="sr-only">${instructions[s.step]}</p></section></div>`;
  const svg=document.querySelector('.figma-art svg');svg.setAttribute('focusable','false');
- if(s.step>=1&&s.step<=3){svg.querySelectorAll('[data-layout-description],[data-layout-guide]').forEach(el=>el.remove());const caption=document.createElement('p');caption.className='camera-instruction';caption.textContent=instructions[s.step];document.querySelector('.shell').append(caption);}
+ if(s.step>=1&&s.step<=3){svg.querySelectorAll('[data-layout-description],[data-layout-guide]').forEach(el=>el.remove());const caption=document.createElement('p');caption.className='camera-instruction'+(s.step===2?' camera-instruction--drawing':'');caption.textContent=instructions[s.step];document.querySelector('.shell').append(caption);}
 
  if(s.step===5||s.step===6)textureThreads(svg);
 
@@ -72,10 +77,10 @@ function render(){
  if([2,3].includes(s.step))svg.querySelectorAll('[data-example-area]').forEach(el=>el.remove());
  if(s.step===2){document.querySelector('#undo').onclick=undoDrawing;document.querySelector('#redo').onclick=redoDrawing;document.querySelector('#pen').onclick=()=>{eraser=false;render();};document.querySelector('#erase').onclick=()=>{eraser=true;render();};syncDrawingTools(svg);}
  document.querySelector('#set-area')?.addEventListener('click',setMendingArea);
- const back=document.querySelector('#back');if(back)back.onclick=()=>{if(s.step>0){if(s.step===3){s.areaSet=false;maskDirty=true;}s.step--;publish();render();}};
- const next=document.querySelector('#next');if(next)next.onclick=async()=>{if([2,3].includes(s.step)&&!hasMendingArea()){toast('Draw a circle around the area you’d like to mend.');return;}if(s.step===6&&s.source==='remote'&&Date.now()-remoteAt>3500){toast('Reconnect the station camera before capturing.');return;}if(s.step===6)resultURL=await capture();if(s.step===7){s.color=0;s.pattern=0;s.patch=0;tileImage=null;tileKey='';s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;undoStack=[];redoStack=[];maskDirty=true;s.step=0;}else s.step++;publish();render();};
+ const back=document.querySelector('#back');if(back)back.onclick=()=>{if(s.step>0){if(s.step===3){s.savedShape=null;s.areaSet=false;maskDirty=true;}s.step--;publish();render();}};
+ const next=document.querySelector('#next');if(next)next.onclick=async()=>{if([2,3].includes(s.step)&&!hasMendingArea()){toast('Outline the area you’d like to mend.');return;}if(s.step===6&&s.source==='remote'&&Date.now()-remoteAt>3500){toast('Reconnect the camera before saving your preview.');return;}if(s.step===6)resultURL=await capture();if(s.step===7){s.color=0;s.pattern=0;s.patch=0;tileImage=null;tileKey='';s.paths=[];s.strokes=[];s.damageSelection=[];s.areaPreset=null;s.areaSet=false;s.exampleArea=false;undoStack=[];redoStack=[];maskDirty=true;s.step=0;s.savedShape=null;}else s.step++;publish();render();};
  if(s.step>=4&&s.step<=6){const key=s.step===4?'color':s.step===5?'pattern':'patch';svg.querySelectorAll('[data-swatch]').forEach(el=>{const selected=+el.dataset.swatch===s[key];el.setAttribute('stroke',selected?'#FF6B43':'#C8BDAA');el.setAttribute('stroke-width',selected?'4':'1');});const count=originalPalettes[key].length;for(let i=0;i<count;i++){const b=document.querySelector('#swatch-'+i);b.setAttribute('aria-pressed',String(s[key]===i));b.onclick=()=>{s[key]=i;publish();render();};}for(let i=4;i<=6;i++){const b=document.querySelector('#tab-'+i);b.setAttribute('aria-pressed',String(s.step===i));b.onclick=()=>{s.step=i;publish();render();};}}
- if(s.step===7){if(resultURL){const image=document.createElementNS('http://www.w3.org/2000/svg','image');image.setAttribute('href',resultURL);image.setAttribute('data-result','true');image.setAttribute('x','32');image.setAttribute('y','32');image.setAttribute('width','329');image.setAttribute('height','503.044');photo.after(image);canvas=null;}document.querySelector('#save').onclick=async()=>{resultURL=resultURL||await capture();save();};document.querySelector('#print').onclick=async()=>{resultURL=resultURL||await capture();print();};}
+ if(s.step===7){if(!resultURL&&s.savedShape){capture().then(url=>{if(s.step===7&&version===paintVersion){resultURL=url;render();}});}if(resultURL){const image=document.createElementNS('http://www.w3.org/2000/svg','image');image.setAttribute('href',resultURL);image.setAttribute('data-result','true');image.setAttribute('x','32');image.setAttribute('y','32');image.setAttribute('width','329');image.setAttribute('height','503.044');photo.after(image);canvas=null;}document.querySelector('#save').onclick=async()=>{resultURL=resultURL||await capture();save();};document.querySelector('#print').onclick=async()=>{resultURL=resultURL||await capture();print();};}
  fitFrame();
 }
 const EXAMPLE_AREA="M125.87 389.425C102.927 449.171 98.9329 457.027 76.5 447C61.402 440.252 60.4181 435.41 78.5 382.5C93.3733 338.979 95.9999 321.103 122.5 331.002C140.322 337.659 140.807 350.527 125.87 389.425Z";
@@ -107,19 +112,82 @@ function syncThickness(){
 }
 
 function bind(){
- canvas=document.querySelector('#view');ctx=canvas.getContext('2d');canvas.width=786;canvas.height=1200;if(mode==='projector')return;
- const point=e=>{const r=canvas.getBoundingClientRect();const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),fractionY=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height)),limit=Math.max(0,cameraViewport.height-96);return [x,(cameraViewport.top+Math.min(fractionY*cameraViewport.height,limit))/600];};
+ canvas=document.querySelector('#view');ctx=canvas.getContext('2d');canvas.width=786;canvas.height=1200;if(mode==='projector'){bindProjectorMouse();return;}
+ const point=e=>{
+  const rect=canvas.getBoundingClientRect();
+  const x=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width));
+  const y=Math.max(0,Math.min(1,(e.clientY-rect.top)/rect.height));
+  return [x,(cameraViewport.top+y*cameraViewport.height)/600];
+ };
  canvas.onpointerdown=e=>{if(s.step!==2||activePointer!==null||e.button>0)return;e.preventDefault();sliderOpen=false;syncThickness();canvas.setPointerCapture(e.pointerId);activePointer=e.pointerId;drawing=true;current=[point(e)];maskDirty=true;};
- canvas.onpointermove=e=>{if(drawing&&e.pointerId===activePointer){for(const p of e.getCoalescedEvents?.()||[e])current.push(point(p));maskDirty=true;}};
+ canvas.onpointermove=e=>{if(drawing&&e.pointerId===activePointer){const samples=e.getCoalescedEvents?.();for(const p of samples?.length?samples:[e])current.push(point(p));maskDirty=true;}};
  canvas.onpointerup=e=>{if(!drawing||e.pointerId!==activePointer)return;current.push(point(e));recordDrawing();s.areaPreset=null;if(s.step===3){s.step=2;s.areaSet=false;}s.strokes??=[];s.strokes.push({tool:eraser?'eraser':'brush',width:s.brushSize,points:current,closed:false});current=[];drawing=false;activePointer=null;maskDirty=true;publish();render();};
  canvas.onpointercancel=e=>{if(e.pointerId!==activePointer)return;current=[];drawing=false;activePointer=null;maskDirty=true;};canvas.onlostpointercapture=canvas.onpointercancel;
 }
 function contourArea(points){return Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)/2)*393*600;}
-function strokeMask(c,stroke,filled=false){const points=stroke.points;if(!points.length)return;c.save();c.globalCompositeOperation=stroke.tool==='eraser'?'destination-out':'source-over';c.strokeStyle=c.fillStyle='#fff';c.lineWidth=stroke.width*2;c.lineJoin=c.lineCap='round';c.beginPath();points.forEach((p,i)=>i?c.lineTo(p[0]*786,p[1]*1200):c.moveTo(p[0]*786,p[1]*1200));if(filled&&stroke.tool!=='eraser'&&points.length>=3&&contourArea(points)>24){c.closePath();c.fill();}else if(points.every(p=>p[0]===points[0][0]&&p[1]===points[0][1])){c.beginPath();c.arc(points[0][0]*786,points[0][1]*1200,stroke.width,0,Math.PI*2);c.fill();}else c.stroke();c.restore();}
+function traceSmoothArea(c,points){
+ // Sample the entire closed outline by distance so slow finger movements and
+ // the join between the first and last touch get the same amount of smoothing.
+ const vertices=points.map(([x,y])=>[x*786,y*1200]);
+ const ends=[];
+ let perimeter=0;
+ for(let i=0;i<vertices.length;i++){
+  const a=vertices[i],b=vertices[(i+1)%vertices.length];
+  perimeter+=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  ends.push(perimeter);
+ }
+ const count=Math.max(16,Math.ceil(perimeter/10));
+ const samples=[];
+ let edge=0;
+ for(let i=0;i<count;i++){
+  const distance=perimeter*i/count;
+  while(edge<ends.length-1&&ends[edge]<=distance)edge++;
+  const a=vertices[edge],b=vertices[(edge+1)%vertices.length];
+  const start=edge?ends[edge-1]:0;
+  const t=(distance-start)/(ends[edge]-start);
+  samples.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);
+ }
+ const weights=[1,4,6,4,1];
+ const curve=samples.map((_,i)=>{
+  let x=0,y=0;
+  for(let j=0;j<weights.length;j++){
+   const p=samples[(i+j-2+count)%count];
+   x+=p[0]*weights[j];y+=p[1]*weights[j];
+  }
+  return [x/16,y/16];
+ });
+ const first=curve[0],last=curve[count-1];
+ c.beginPath();c.moveTo((first[0]+last[0])/2,(first[1]+last[1])/2);
+ curve.forEach(([x,y],i)=>{
+  const next=curve[(i+1)%count];
+  c.quadraticCurveTo(x,y,(x+next[0])/2,(y+next[1])/2);
+ });
+ c.closePath();
+}
+function strokeMask(c,stroke,filled=false){
+ const points=stroke.points;
+ if(!points.length)return;
+ c.save();
+ c.globalCompositeOperation=stroke.tool==='eraser'?'destination-out':'source-over';
+ c.strokeStyle=c.fillStyle='#fff';
+ c.lineWidth=stroke.width*2;
+ c.lineJoin=c.lineCap='round';
+ if(filled&&stroke.tool!=='eraser'&&points.length>=3&&contourArea(points)>24){
+  traceSmoothArea(c,points);
+  c.fill();
+ }else if(points.every(p=>p[0]===points[0][0]&&p[1]===points[0][1])){
+  c.beginPath();c.arc(points[0][0]*786,points[0][1]*1200,stroke.width,0,Math.PI*2);c.fill();
+ }else{
+  c.beginPath();
+  points.forEach(([x,y],i)=>i?c.lineTo(x*786,y*1200):c.moveTo(x*786,y*1200));
+  c.stroke();
+ }
+ c.restore();
+}
 function updateDrawingMask(){if(!maskDirty)return;const c=maskContext;c.clearRect(0,0,786,1200);c.fillStyle=c.strokeStyle='#fff';const filled=!!s.areaSet;if(filled&&s.damageSelection?.length&&damageProfile){for(const region of damageProfile.regions){if(!s.damageSelection.includes(region.id))continue;shape(c,region.points,786,1200);c.fill();c.lineWidth=(s.damageMarginPx??damageProfile.margin.cssPixels)*4;c.lineJoin=c.lineCap='round';c.stroke();}for(const stroke of s.strokes||[])if(stroke.tool==='eraser')strokeMask(c,stroke,true);if(drawing&&eraser&&current.length)strokeMask(c,{tool:'eraser',width:s.brushSize,points:current},false);maskDirty=false;return;}if(s.exampleArea){c.save();c.scale(2,2);c.translate(0,-60);if(filled)c.fill(new Path2D(EXAMPLE_AREA));else{c.lineWidth=s.brushSize;c.lineJoin=c.lineCap='round';c.stroke(new Path2D(EXAMPLE_AREA));}c.restore();}for(const p of s.paths){shape(c,p,786,1200);if(filled)c.fill();else{c.lineWidth=s.brushSize*2;c.lineJoin=c.lineCap='round';c.stroke();}}for(const stroke of s.strokes||[])strokeMask(c,stroke,filled);if(drawing&&current.length)strokeMask(c,{tool:eraser?'eraser':'brush',width:s.brushSize,points:current},false);maskDirty=false;}
 function setMendingArea(){
- if(!hasMendingArea()||(!s.exampleArea&&!s.paths.length&&!(s.strokes||[]).some(stroke=>stroke.tool==='brush'&&stroke.points.length>=3&&contourArea(stroke.points)>24))){toast('Draw around the area you’d like to mend.');return;}
- s.damageSelection=[];s.areaSet=true;maskDirty=true;if(!hasMendingArea()){s.areaSet=false;maskDirty=true;toast('Draw around the area you’d like to mend.');return;}
+ if(!hasMendingArea()||(!s.exampleArea&&!s.paths.length&&!(s.strokes||[]).some(stroke=>stroke.tool==='brush'&&stroke.points.length>=3&&contourArea(stroke.points)>24))){toast('Outline the area you’d like to mend.');return;}
+ s.damageSelection=[];s.areaSet=true;maskDirty=true;if(!hasMendingArea()){s.areaSet=false;maskDirty=true;toast('Outline the area you’d like to mend.');return;}
  sliderOpen=false;s.step=3;publish();render();
 }
 // Match only the current fixed reference photo; this is a registered map, not an AI detector.
@@ -146,6 +214,24 @@ function textureThreads(svg,color){
   original.replaceWith(group);
  }
 }
+// Width and height of complete repeats measured in each Figma swatch's coordinates.
+const stitchRepeats=[
+ [16,16],[120/7,120/7],[16,16],[64,64],
+ [10,20],[8*Math.sqrt(3),24],[224/9,224/9],[12,12],
+ [22.3955,25.5945],[32,32],[12.307,30.294],[23.606,23.606],
+ [16,16],[23.7715,23.7715],[16,16],[32,32]
+];
+function setRepeatWindow(svg,index){
+ const [left,top,width,height]=svg.getAttribute('viewBox').split(/\s+/).map(Number);
+ const [w,h]=stitchRepeats[index];
+ const x=left+(width-w)/2;
+ // For the arrow motif put the join in the gap between vertical stitches.
+ const y=index===10?top+10.3:top+(height-h)/2;
+ svg.setAttribute('viewBox',[x,y,w,h].join(' '));
+ svg.setAttribute('preserveAspectRatio','none');
+ svg.setAttribute('width',Math.round(w*4));
+ svg.setAttribute('height',Math.round(h*4));
+}
 function updateProjectionTile(){
  const key=[s.patch,s.pattern,s.color].join(':');
  if(key===tileKey&&tileTask)return tileTask;
@@ -154,7 +240,7 @@ function updateProjectionTile(){
 async function buildProjectionTile(){
  if(!frameReady||!Number.isInteger(s.pattern)){tileKey='';tileImage=null;return;}
  const selection={patch:s.patch,pattern:s.pattern,color:s.color};
- const key=[selection.patch,selection.pattern,selection.color].join(':');if(key===tileKey)return;tileKey=key;
+ const key=[selection.patch,selection.pattern,selection.color].join(':');if(key===tileKey)return;tileKey=key;tileImage=null;
  try{
   if(!tileSources.has(selection.pattern))tileSources.set(selection.pattern,fetch('/assets/figma/pattern-tile-'+selection.pattern+'.svg').then(r=>{if(!r.ok)throw new Error('Pattern unavailable');return r.text();}));
   const file=await tileSources.get(selection.pattern);if(tileKey!==key)return;
@@ -165,7 +251,7 @@ async function buildProjectionTile(){
   if(fabric){fabric.setAttribute('d',`M${x} ${y}h${w}v${h}h-${w}Z`);fabric.setAttribute('fill',Number.isInteger(selection.patch)?patches[selection.patch]:'none');}
   svg.querySelectorAll('g[mask]').forEach(g=>g.removeAttribute('mask'));
   textureThreads(svg,Number.isInteger(selection.color)?colors[selection.color]:'#FFFCF7');
-  svg.setAttribute('width','256');svg.setAttribute('height','256');
+  setRepeatWindow(svg,selection.pattern);
   const image=new Image();
   await new Promise((resolve,reject)=>{
    image.onload=()=>{if(tileKey===key)tileImage=image;resolve();};
@@ -179,25 +265,42 @@ function scene(c,w,h,project=false,includePhoto=false,blackOutput=false){
  if(project||blackOutput){c.fillStyle='black';c.fillRect(0,0,w,h);}else{
   const source=s.source==='local'&&video.readyState>=2?video:s.source==='remote'&&remote&&Date.now()-remoteAt<3500?remote:null;
   if(source&&(source.complete||source.readyState>=2)){const sw=source.videoWidth||source.naturalWidth,sh=source.videoHeight||source.naturalHeight;if(sw){const k=Math.max(w/sw,h/sh);c.drawImage(source,(w-sw*k)/2,(h-sh*k)/2,sw*k,sh*k);}}
-  else{c.fillStyle='#171918';c.fillRect(0,0,w,h);c.fillStyle='#FFFCF7';c.font='24px sans-serif';c.textAlign='center';c.fillText('Waiting for station camera…',w/2,h/2);}
+  else{c.fillStyle='#171918';c.fillRect(0,0,w,h);c.fillStyle='#FFFCF7';c.font='24px sans-serif';c.textAlign='center';c.fillText('Waiting for the camera…',w/2,h/2);}
  }
  // Keep projection blank until a confirmed area reaches the customization screens.
- if(project&&(s.step<4||!s.areaSet))return;
+ if(project&&(!s.areaSet||s.step<4&&currentHandPreview()?.phase!=='adjust'&&currentHandPreview()?.phase!=='confirm'))return;
  c.save();if(project){c.translate(w/2+s.cal.x*w,h/2+s.cal.y*h);c.scale(s.cal.scale,s.cal.scale);c.translate(-w/2,-h/2);}
  if(s.step>=2&&(project||blackOutput||[2,3].includes(s.step))){
   updateDrawingMask();if((project||blackOutput)&&s.step>=4)updateProjectionTile();
   const layer=paintContext;layer.clearRect(0,0,786,1200);layer.globalCompositeOperation='source-over';
   if(s.step<4)layer.fillStyle='#FF6B43';else if(Number.isInteger(s.pattern)&&tileImage){const pattern=layer.createPattern(tileImage,'repeat');pattern.setTransform(new DOMMatrix().scale(.5));layer.fillStyle=pattern;}else layer.fillStyle=Number.isInteger(s.patch)?patches[s.patch]:Number.isInteger(s.color)?colors[s.color]:'#FF6B43';
-  layer.fillRect(0,0,786,1200);layer.globalCompositeOperation='destination-in';layer.drawImage(maskCanvas,0,0);layer.globalCompositeOperation='source-over';c.globalAlpha=s.step<4||![s.color,s.pattern,s.patch].some(Number.isInteger)?.5:1;c.drawImage(paintCanvas,0,0,w,h);c.globalAlpha=1;
+  layer.fillRect(0,0,786,1200);layer.globalCompositeOperation='destination-in';const edit=project&&currentHandPreview();if(!edit&&s.savedShape&&s.areaSet){
+   const [l,r,t,b]=s.savedShape.edges,[x1,x2,y1,y2]=s.savedShape.target;
+   layer.drawImage(maskCanvas,l,t,r-l,b-t,x1,y1,x2-x1,y2-y1);
+  }else layer.drawImage(edit?handMask:maskCanvas,0,0);layer.globalCompositeOperation='source-over';c.globalAlpha=s.step<4||![s.color,s.pattern,s.patch].some(Number.isInteger)?.5:1;c.drawImage(paintCanvas,0,0,w,h);c.globalAlpha=1;if(edit)showHandHandles(c,edit);
+ }
+ if(project&&alignment){
+  c.strokeStyle='#fff';
+  c.lineWidth=3;
+  c.strokeRect(2,2,w-4,h-4);
+  c.beginPath();
+  for(let i=1;i<8;i++){
+   c.moveTo(i*w/8,0);c.lineTo(i*w/8,h);
+   c.moveTo(0,i*h/8);c.lineTo(w,i*h/8);
+  }
+  c.stroke();
  }
  c.restore();
 }
-function loop(){if(canvas?.isConnected){if(mode!=='projector'&&s.step>=1&&s.step<=3){scene(canonicalContext,786,1200,false);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(canonicalView,0,cameraViewport.top*2,786,cameraViewport.height*2,0,0,canvas.width,canvas.height);}else scene(ctx,canvas.width,canvas.height,mode==='projector');if(mode==='projector')warp();}requestAnimationFrame(loop);}loop();
+function loop(){if(canvas?.isConnected&&!(mode==='projector'&&drawCalibrationLight())){if(mode!=='projector'&&s.step>=1&&s.step<=3){scene(canonicalContext,786,1200,false);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(canonicalView,0,cameraViewport.top*2,786,cameraViewport.height*2,0,0,canvas.width,canvas.height);}else scene(ctx,canvas.width,canvas.height,mode==='projector');if(mode==='projector')warp();}if(mode==='projector')renderProjectorHandUI();requestAnimationFrame(loop);}loop();
 async function capture(){await frameAssets;await updateProjectionTile();const c=document.createElement('canvas');c.width=786;c.height=1200;scene(c.getContext('2d'),786,1200,false,false,true);return c.toDataURL('image/png');}
 async function save(){let blob=await(await fetch(resultURL)).blob(),f=new File([blob],'mendy-reference.png',{type:'image/png'});if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f],title:'My Mendy reference'});return;}catch(e){if(e.name==='AbortError')return;}}let a=document.createElement('a');a.download='mendy-reference.png';a.href=resultURL;a.click();toast('Reference downloaded. Save it to Photos.');}
 function print(){if(s.source==='remote'){fetch(resultURL).then(r=>r.blob()).then(blob=>fetch('/reference',{method:'POST',body:blob})).then(r=>{if(!r.ok)throw Error();toast('Reference sent to the connected camera station for printing.');}).catch(()=>toast('Could not send the reference. Check the station connection.'));}else printImage(resultURL);}
 function printImage(url){let im=document.querySelector('#print-image');if(!im){im=document.createElement('img');im.id='print-image';document.body.append(im);}im.src=url;if(im.complete)window.print();else im.onload=()=>window.print();}
-async function camera(id){if(!navigator.mediaDevices?.getUserMedia){toast('Open the camera station on the computer at localhost:4173.');return false;}try{let next=await navigator.mediaDevices.getUserMedia({video:id?{deviceId:{exact:id}}:{facingMode:'environment'},audio:false});stream?.getTracks().forEach(t=>t.stop());stream=next;video.srcObject=stream;await video.play();return true;}catch{toast('Camera unavailable. Allow camera access and check the USB cable.');return false;}}
+async function camera(id){if(!navigator.mediaDevices?.getUserMedia){toast('Open the camera page on the computer connected to your camera.');return false;}try{const cameraChoice=id?{deviceId:{exact:id}}:{facingMode:'environment'};
+const next=await navigator.mediaDevices.getUserMedia({
+ video:{...cameraChoice,width:{ideal:1920},height:{ideal:1200}},audio:false
+});stream?.getTracks().forEach(t=>t.stop());stream=next;video.srcObject=stream;await video.play();return true;}catch{toast('Camera unavailable. Allow camera access and check the USB cable.');return false;}}
 function applyAreaPreset(id){
  if(!damageProfile)return false;
  const presets=id==='all'?damageProfile.presets:damageProfile.presets.filter(p=>p.id===id);
@@ -221,10 +324,50 @@ function renderSetup(){
  app.innerHTML=`<section class="station preset-station"><h1>Studio setup</h1><p><a href="/">Phone interface</a> · <a href="/?mode=camera">Camera station</a> · <a href="/?mode=projector" target="_blank" rel="noopener">Projector output</a></p><h2>수선 영역 프리셋</h2><p>미리 지정한 세 영역이에요. 카메라 구도에 맞춰 사용하고, 영역을 누르면 현재 실 색·패턴·패치 색으로 프로젝터 화면에 반영돼요.</p><div class="area-presets">${presetButtons()}</div><p class="preset-note">크기는 제공한 실측값(길이 × 너비)이에요. 실제 투사 크기는 프로젝터 정렬 후 확인해주세요.</p><p><a id="preset-preview" href="/?preset=${s.areaPreset||'all'}&screen=3&color=${s.color}&pattern=${s.pattern}&patch=${s.patch}">선택 영역 확인하고 색·패턴 고르기 →</a></p><button class="action" id="configure">Connections</button></section>`;
  bindPresetButtons(app);document.querySelector('#configure').onclick=settings;
 }
-function settings(){let el=document.createElement('div');el.className='settings';el.innerHTML=`<section class="dialog" role="dialog" aria-modal="true" aria-label="Studio settings"><h2>Your mending studio</h2><p>Use the fixed camera connected to your computer. Open the phone interface on the same Wi-Fi.</p><button id="local">Use this device’s camera</button><button id="remote">Use station camera feed</button><button id="sample">Add a demo mending area</button><p><a href="/?mode=camera" target="_blank" rel="noopener">Open camera station</a> · <a href="/?mode=projector" target="_blank" rel="noopener">Open projector output</a></p><p>Move projector output to the projector display, enter fullscreen, then adjust the position and scale. Keep the camera and garment fixed.</p>${mode==='projector'?`<label>Horizontal<input id="cx" type="range" min="-0.5" max="0.5" step="0.005" value="${s.cal.x}"></label><label>Vertical<input id="cy" type="range" min="-0.5" max="0.5" step="0.005" value="${s.cal.y}"></label><label>Scale<input id="cs" type="range" min="0.2" max="2" step="0.01" value="${s.cal.scale}"></label>`:''}${mode==='projector'?'<div id="corners-settings"></div>':''}<button id="close" class="primary">Done</button></section>`;app.append(el);el.querySelector('#close').onclick=()=>el.remove();el.onclick=e=>{if(e.target===el)el.remove();};el.querySelector('#local').onclick=async()=>{if(await camera()){s.source='local';publish();render();}};el.querySelector('#remote').onclick=()=>{s.source='remote';publish();render();};el.querySelector('#sample').onclick=()=>{s.paths.push(Array.from({length:40},(_,i)=>{let a=i/40*Math.PI*2;return [.3+.065*Math.cos(a),.49+.095*Math.sin(a)];}));s.exampleArea=false;maskDirty=true;s.step=3;publish();if(mode==='setup')location.href='/?screen=3';else render();};if(mode==='projector')for(const [id,key]of[['cx','x'],['cy','y'],['cs','scale']])el.querySelector('#'+id).oninput=e=>{s.cal[key]=+e.target.value;publish();};if(mode==='projector'){const box=el.querySelector('#corners-settings');box.innerHTML='<p>Perspective alignment — match the four corners of the camera frame to the same positions on the rack.</p><button id="grid-toggle">Toggle alignment grid</button>'+['Top left','Top right','Bottom right','Bottom left'].map((name,i)=>`<label>${name} X<input type="range" data-corner="${i}" data-axis="0" min="0" max="1" step="0.002" value="${(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]])[i][0]}"></label><label>${name} Y<input type="range" data-corner="${i}" data-axis="1" min="0" max="1" step="0.002" value="${(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]])[i][1]}"></label>`).join('');box.querySelector('#grid-toggle').onclick=()=>{alignment=!alignment;};box.querySelectorAll('[data-corner]').forEach(e=>e.oninput=()=>{s.cal.corners??=[[0,0],[1,0],[1,1],[0,1]];s.cal.corners[+e.dataset.corner][+e.dataset.axis]=+e.value;publish();});}if(damageProfile){const presets=document.createElement('div');presets.innerHTML='<h3>수선 영역 프리셋</h3>'+presetButtons();el.querySelector('#sample').after(presets);bindPresetButtons(presets);}el.querySelector('#close').focus();el.onkeydown=e=>{if(e.key==='Escape')el.remove();};}
-function station(){app.innerHTML='<section class="station"><span class="brand">mendy / camera station</span><h1>A closer look at your garment.</h1><p>Connect the fixed camera above the projector via USB. Start the feed. The phone interface connects to the station camera automatically.</p><video id="station-video" autoplay muted playsinline></video><button id="start" class="action primary">Start station camera</button><select id="devices" aria-label="Station camera" hidden></select><button id="stop" class="action">Stop camera</button><p id="phone-url"></p><button id="print-reference" class="action">Print reference from phone</button><p id="status" role="status">Camera is off. Frames stay on this server.</p><p><a href="/">Phone interface</a> · <a href="/?mode=projector" target="_blank">Projector output</a></p></section>';fetch('/info').then(r=>r.json()).then(info=>{document.querySelector('#phone-url').textContent='Open on your phone: '+info.phoneUrls.join(' or ');});document.querySelector('#print-reference').onclick=async()=>{const r=await fetch('/reference');if(!r.ok){toast('Send a reference from the phone’s Print screen first.');return;}const url=URL.createObjectURL(await r.blob());printImage(url);};document.querySelector('#start').onclick=async()=>{if(await camera()){document.querySelector('#station-video').srcObject=stream;document.querySelector('#status').textContent='Camera is live. Keep this page open.';s.source='remote';publish();let ds=await navigator.mediaDevices.enumerateDevices(),sel=document.querySelector('#devices');sel.hidden=false;sel.replaceChildren(...ds.filter(d=>d.kind==='videoinput').map(d=>{let o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label;return o;}));sel.value=stream.getVideoTracks()[0].getSettings().deviceId;sel.onchange=async()=>{if(await camera(sel.value))document.querySelector('#station-video').srcObject=stream;};}};document.querySelector('#stop').onclick=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;document.querySelector('#station-video').srcObject=null;document.querySelector('#status').textContent='Camera is off.';};}
-const fc=document.createElement('canvas');fc.width=393;fc.height=600;setInterval(async()=>{if(busy)return;if(mode==='camera'&&stream&&video.readyState>=2){busy=true;let c=fc.getContext('2d'),k=Math.max(393/video.videoWidth,600/video.videoHeight);c.drawImage(video,(393-video.videoWidth*k)/2,(600-video.videoHeight*k)/2,video.videoWidth*k,video.videoHeight*k);fc.toBlob(async b=>{try{await fetch('/frame',{method:'POST',body:b});}catch{}finally{busy=false;}},'image/jpeg',.8);}else if(s.source==='remote'&&mode!=='camera'&&mode!=='projector'){busy=true;try{let r=await fetch('/frame');if(r.ok){let b=await r.blob(),url=URL.createObjectURL(b),im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=url;});remote=im;remoteAt=Date.now();URL.revokeObjectURL(url);}}catch{}finally{busy=false;}}},150);
+function settings(){let el=document.createElement('div');el.className='settings';el.innerHTML=`<section class="dialog" role="dialog" aria-modal="true" aria-label="Studio settings"><h2>Studio settings</h2><p>Use the fixed camera connected to your computer. Open the app on your phone using the same Wi-Fi network.</p><button id="local">Use this device’s camera</button><button id="remote">Use connected camera</button><button id="sample">Add a sample repair area</button><p><a href="/?mode=camera" target="_blank" rel="noopener">Open camera station</a> · <a href="/?mode=projector" target="_blank" rel="noopener">Open projector output</a></p><p>Move projector output to the projector display, enter fullscreen, then adjust the position and scale. Keep the camera and garment fixed.</p>${mode==='projector'?`<label>Horizontal<input id="cx" type="range" min="-0.5" max="0.5" step="0.005" value="${s.cal.x}"></label><label>Vertical<input id="cy" type="range" min="-0.5" max="0.5" step="0.005" value="${s.cal.y}"></label><label>Scale<input id="cs" type="range" min="0.2" max="2" step="0.01" value="${s.cal.scale}"></label>`:''}${mode==='projector'?'<div id="corners-settings"></div>':''}<button id="close" class="primary">Done</button></section>`;app.append(el);el.querySelector('#close').onclick=()=>el.remove();el.onclick=e=>{if(e.target===el)el.remove();};el.querySelector('#local').onclick=async()=>{if(await camera()){s.source='local';publish();render();}};el.querySelector('#remote').onclick=()=>{s.source='remote';publish();render();};el.querySelector('#sample').onclick=()=>{s.paths.push(Array.from({length:40},(_,i)=>{let a=i/40*Math.PI*2;return [.3+.065*Math.cos(a),.49+.095*Math.sin(a)];}));s.exampleArea=false;maskDirty=true;s.step=3;publish();if(mode==='setup')location.href='/?screen=3';else render();};if(mode==='projector')for(const [id,key]of[['cx','x'],['cy','y'],['cs','scale']])el.querySelector('#'+id).oninput=e=>{s.cal[key]=+e.target.value;publish();};if(mode==='projector'){const box=el.querySelector('#corners-settings');box.innerHTML='<p>Perspective alignment — match the four corners of the camera frame to the same positions on the rack.</p><button id="grid-toggle">Toggle alignment grid</button>'+['Top left','Top right','Bottom right','Bottom left'].map((name,i)=>`<label>${name} X<input type="range" data-corner="${i}" data-axis="0" min="0" max="1" step="0.002" value="${(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]])[i][0]}"></label><label>${name} Y<input type="range" data-corner="${i}" data-axis="1" min="0" max="1" step="0.002" value="${(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]])[i][1]}"></label>`).join('');box.querySelector('#grid-toggle').onclick=()=>{alignment=!alignment;};box.querySelectorAll('[data-corner]').forEach(e=>e.oninput=()=>{s.cal.corners??=[[0,0],[1,0],[1,1],[0,1]];s.cal.corners[+e.dataset.corner][+e.dataset.axis]=+e.value;publish();});}el.querySelector('#close').focus();el.onkeydown=e=>{if(e.key==='Escape')el.remove();};}
+function station(){app.innerHTML='<section class="station"><span class="brand">mendy / camera station</span><h1>A closer look at your garment.</h1><p>Connect your camera to this computer, then select Start camera. The phone app will connect automatically.</p><video id="station-video" autoplay muted playsinline></video><button id="start" class="action primary">Start camera</button><select id="devices" aria-label="Station camera" hidden></select><button id="stop" class="action">Stop camera</button><button id="calibrate" class="action">Align projector</button><button id="hand-trial" class="action">Hand tracking settings</button><p id="phone-url"></p><button id="print-reference" class="action">Print saved preview</button><p id="status" role="status">Camera is off.</p><p><a href="/">Phone interface</a> · <a href="/?mode=projector" target="_blank">Projector output</a></p></section>';document.querySelector('#calibrate').onclick=openCalibration;document.querySelector('#hand-trial').onclick=()=>startHandExperiment();fetch('/info').then(r=>r.json()).then(info=>{document.querySelector('#phone-url').textContent='Open on your phone: '+info.phoneUrls.join(' or ');});document.querySelector('#print-reference').onclick=async()=>{const r=await fetch('/reference');if(!r.ok){toast('Tap Print on the phone’s result screen first.');return;}const url=URL.createObjectURL(await r.blob());printImage(url);};document.querySelector('#start').onclick=async()=>{if(await camera()){document.querySelector('#station-video').srcObject=stream;document.querySelector('#status').textContent='Camera is on. Keep this page open.';s.source='remote';let ds=await navigator.mediaDevices.enumerateDevices(),sel=document.querySelector('#devices');sel.hidden=false;sel.replaceChildren(...ds.filter(d=>d.kind==='videoinput').map(d=>{let o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label;return o;}));sel.value=stream.getVideoTracks()[0].getSettings().deviceId;sel.onchange=async()=>{if(await camera(sel.value))document.querySelector('#station-video').srcObject=stream;};}};document.querySelector('#stop').onclick=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;document.querySelector('#station-video').srcObject=null;document.querySelector('#status').textContent='Camera is off.';};}
+const fc=document.createElement('canvas');
+fc.width=canonicalView.width;
+fc.height=canonicalView.height;
+async function sendCameraFrame(){
+ const w=video.videoWidth,h=video.videoHeight;
+ if(!w||!h)return;
+ const scale=Math.max(fc.width/w,fc.height/h);
+ const c=fc.getContext('2d');
+ c.drawImage(video,(fc.width-w*scale)/2,(fc.height-h*scale)/2,w*scale,h*scale);
+ const jpeg=await new Promise(resolve=>fc.toBlob(resolve,'image/jpeg',.80));
+ if(jpeg)await fetch('/frame',{method:'POST',body:jpeg});
+}
+// Keep only one upload/download in flight and request the next fresh frame immediately.
+// The phone long-polls by sequence instead of repeatedly downloading the same JPEG.
+let receivedFrameSequence=0,lastSentVideoTime=-1;
+async function cameraFrameLoop(){
+ const started=performance.now();let delay=250;
+ try{
+  if(mode==='camera'&&stream&&video.readyState>=2){
+   delay=67;
+   if(video.currentTime!==lastSentVideoTime){lastSentVideoTime=video.currentTime;await sendCameraFrame();}
+  }else if(s.source==='remote'&&mode!=='camera'&&mode!=='projector'){
+   const response=await fetch('/frame?after='+receivedFrameSequence,{cache:'no-store',signal:AbortSignal.timeout(5000)});
+   delay=response.status===404?200:0;
+   if(response.status===200){
+    const sequence=Number(response.headers.get('X-Frame-Sequence'));
+    const age=Number(response.headers.get('X-Frame-Age')||0);
+    if(sequence)receivedFrameSequence=sequence;
+    if(age<1500){
+     const blob=await response.blob(),url=URL.createObjectURL(blob),im=new Image();
+     try{await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=reject;im.src=url;});remote=im;remoteAt=Date.now();}
+     finally{URL.revokeObjectURL(url);}
+    }
+   }
+  }
+ }catch{delay=300;}
+ setTimeout(cameraFrameLoop,Math.max(0,delay-(performance.now()-started)));
+}
+cameraFrameLoop();
 window.addEventListener('beforeunload',()=>stream?.getTracks().forEach(t=>t.stop()));setTimeout(render,0);
 
 let alignment=false;
-function warp(){const w=innerWidth,h=innerHeight,pts=(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]]).map(p=>[p[0]*w,p[1]*h]),src=[[0,0],[w,0],[w,h],[0,h]],a=[];for(let i=0;i<4;i++){const [x,y]=src[i],[u,v]=pts[i];a.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v]);}for(let j=0;j<8;j++){let k=j;for(let i=j+1;i<8;i++)if(Math.abs(a[i][j])>Math.abs(a[k][j]))k=i;[a[j],a[k]]=[a[k],a[j]];if(Math.abs(a[j][j])<1e-8)return;const d=a[j][j];for(let n=j;n<9;n++)a[j][n]/=d;for(let i=0;i<8;i++)if(i!==j){const z=a[i][j];for(let n=j;n<9;n++)a[i][n]-=z*a[j][n];}}const q=a.map(r=>r[8]);canvas.style.transformOrigin='0 0';canvas.style.transform=`matrix3d(${q[0]},${q[3]},0,${q[6]},${q[1]},${q[4]},0,${q[7]},0,0,1,0,${q[2]},${q[5]},0,1)`;if(alignment&&s.step>=4&&s.areaSet){ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeRect(2,2,782,1196);for(let i=1;i<8;i++){ctx.beginPath();ctx.moveTo(i*786/8,0);ctx.lineTo(i*786/8,1200);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*1200/8);ctx.lineTo(786,i*1200/8);ctx.stroke();}}}
+function warp(){const w=innerWidth,h=innerHeight,pts=(s.cal.corners||[[0,0],[1,0],[1,1],[0,1]]).map(p=>[p[0]*w,p[1]*h]),src=[[0,0],[w,0],[w,h],[0,h]],a=[];for(let i=0;i<4;i++){const [x,y]=src[i],[u,v]=pts[i];a.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v]);}for(let j=0;j<8;j++){let k=j;for(let i=j+1;i<8;i++)if(Math.abs(a[i][j])>Math.abs(a[k][j]))k=i;[a[j],a[k]]=[a[k],a[j]];if(Math.abs(a[j][j])<1e-8)return;const d=a[j][j];for(let n=j;n<9;n++)a[j][n]/=d;for(let i=0;i<8;i++)if(i!==j){const z=a[i][j];for(let n=j;n<9;n++)a[i][n]-=z*a[j][n];}}const q=a.map(r=>r[8]);canvas.style.transformOrigin='0 0';canvas.style.transform=`matrix3d(${q[0]},${q[3]},0,${q[6]},${q[1]},${q[4]},0,${q[7]},0,0,1,0,${q[2]},${q[5]},0,1)`;}
+
+if(mode==='projector')installProjectorCalibration();
