@@ -7,6 +7,7 @@ const handMask=document.createElement('canvas');
 handMask.width=786;handMask.height=1200;
 const handPaint=handMask.getContext('2d');
 
+function shapeSelection(state){return JSON.stringify([state.strokes,state.paths,state.areaPreset,state.damageSelection,state.exampleArea,state.damageMarginPx]);}
 function patchHandles(mask){
  const {width:w,height:h}=mask,data=mask.data;
  let left=w,right=-1,top=h,bottom=-1;
@@ -72,15 +73,15 @@ if(handBus&&handEditMode==='projector')handBus.onmessage=({data:m})=>{
  if(!document.fullscreenElement)return;
  if(m.kind==='stop'){if(handPreview?.id===m.id)handPreview=null;return;}
  if(m.kind!=='hand'||s.step<4||s.step>6||!s.areaSet)return;
- const selection=JSON.stringify([s.strokes,s.paths,s.areaPreset,s.damageSelection,s.exampleArea]);
+ const selection=shapeSelection(s);
  if(handPreview?.id!==m.id||handPreview.selection!==selection){
   updateDrawingMask();const geometry=patchHandles(maskContext.getImageData(0,0,786,1200));
   if(!geometry)return;
-  handPreview={...geometry,id:m.id,selection,target:geometry.edges.slice(),armed:null,drag:null,hover:-1};
+  handPreview={...geometry,id:m.id,selection,target:(s.savedShape?.target||geometry.edges).slice(),armed:null,drag:null,hover:-1};
   reshapePreview(handPreview);
  }
  handPreview.at=Date.now();moveHand(handPreview,m.point,m.pinch);
- handBus.postMessage({kind:'seen',id:m.id});
+ handBus.postMessage({kind:'seen',id:m.id,shape:{selection,edges:handPreview.edges,target:handPreview.target}});
 };
 
 async function startHandExperiment(){
@@ -88,14 +89,32 @@ async function startHandExperiment(){
  if(!stream||video.readyState<2){toast('Start the station camera first.');return;}
  if(!handBus){toast('Use Chrome on the same laptop as the projector.');return;}
  const ui=document.createElement('dialog');
- ui.innerHTML='<h2>Try shaping the patch</h2><p>Open Color on the phone and fullscreen the projector. Hold your hand close to the cloth. Point at a white corner, pinch when it turns coral, then pull when the dot shows a green ring. Open your fingers to release.</p><p role="status">Loading hand tracking…</p><button type="button">End trial and restore patch</button>';
+ ui.innerHTML='<h2>Try shaping the patch</h2><p>Open Color on the phone and fullscreen the projector. Hold your hand close to the cloth. Point at a white corner, pinch when it turns coral, then pull when the dot shows a green ring. Open your fingers to release.</p><p role="status">Loading hand tracking…</p><button type="button" data-save disabled>Save shape</button> <button type="button" data-cancel>Cancel changes</button>';
  ui.style.cssText='max-width:min(400px,90vw);padding:24px';document.body.append(ui);ui.showModal();
  const status=ui.querySelector('[role=status]'),id=crypto.randomUUID();
  let detector=null,timer,lastTime=-1,pinch=false,closedFrames=0,lastSeen=0;
  handSession=id;
- function ack({data}){if(data.kind==='seen'&&data.id===id)lastSeen=Date.now();}
+ const saveButton=ui.querySelector('[data-save]');
+ let shape=null,saving=false;
+ function ack({data}){
+  if(data.kind!=='seen'||data.id!==id||saving)return;
+  lastSeen=Date.now();shape=data.shape;saveButton.disabled=!shape;
+ }
  handBus.addEventListener('message',ack);
- ui.querySelector('button').onclick=()=>ui.close();
+ ui.querySelector('[data-cancel]').onclick=()=>ui.close();
+ ui.oncancel=e=>{if(saving)e.preventDefault();};
+ saveButton.onclick=async()=>{
+  if(!shape||saving)return;
+  saving=true;saveButton.disabled=true;ui.querySelector('[data-cancel]').disabled=true;
+  try{
+   const response=await fetch('/shape',{method:'POST',body:JSON.stringify(shape)});
+   if(!response.ok)throw Error();
+   ui.close();toast('Shape saved.');
+  }catch{
+   saving=false;saveButton.disabled=false;ui.querySelector('[data-cancel]').disabled=false;
+   toast('Could not save. Check the selected patch and try again.');
+  }
+ };
  ui.onclose=()=>{handSession=null;clearTimeout(timer);handBus.removeEventListener('message',ack);handBus.postMessage({kind:'stop',id});detector?.close();ui.remove();};
  try{
   const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
