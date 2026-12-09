@@ -120,7 +120,65 @@ function bind(){
  canvas.onpointercancel=e=>{if(e.pointerId!==activePointer)return;current=[];drawing=false;activePointer=null;maskDirty=true;};canvas.onlostpointercapture=canvas.onpointercancel;
 }
 function contourArea(points){return Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1];},0)/2)*393*600;}
-function strokeMask(c,stroke,filled=false){const points=stroke.points;if(!points.length)return;c.save();c.globalCompositeOperation=stroke.tool==='eraser'?'destination-out':'source-over';c.strokeStyle=c.fillStyle='#fff';c.lineWidth=stroke.width*2;c.lineJoin=c.lineCap='round';c.beginPath();points.forEach((p,i)=>i?c.lineTo(p[0]*786,p[1]*1200):c.moveTo(p[0]*786,p[1]*1200));if(filled&&stroke.tool!=='eraser'&&points.length>=3&&contourArea(points)>24){c.closePath();c.fill();}else if(points.every(p=>p[0]===points[0][0]&&p[1]===points[0][1])){c.beginPath();c.arc(points[0][0]*786,points[0][1]*1200,stroke.width,0,Math.PI*2);c.fill();}else c.stroke();c.restore();}
+function traceSmoothArea(c,points){
+ // Sample the entire closed outline by distance so slow finger movements and
+ // the join between the first and last touch get the same amount of smoothing.
+ const vertices=points.map(([x,y])=>[x*786,y*1200]);
+ const ends=[];
+ let perimeter=0;
+ for(let i=0;i<vertices.length;i++){
+  const a=vertices[i],b=vertices[(i+1)%vertices.length];
+  perimeter+=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  ends.push(perimeter);
+ }
+ const count=Math.max(16,Math.ceil(perimeter/10));
+ const samples=[];
+ let edge=0;
+ for(let i=0;i<count;i++){
+  const distance=perimeter*i/count;
+  while(edge<ends.length-1&&ends[edge]<=distance)edge++;
+  const a=vertices[edge],b=vertices[(edge+1)%vertices.length];
+  const start=edge?ends[edge-1]:0;
+  const t=(distance-start)/(ends[edge]-start);
+  samples.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);
+ }
+ const weights=[1,4,6,4,1];
+ const curve=samples.map((_,i)=>{
+  let x=0,y=0;
+  for(let j=0;j<weights.length;j++){
+   const p=samples[(i+j-2+count)%count];
+   x+=p[0]*weights[j];y+=p[1]*weights[j];
+  }
+  return [x/16,y/16];
+ });
+ const first=curve[0],last=curve[count-1];
+ c.beginPath();c.moveTo((first[0]+last[0])/2,(first[1]+last[1])/2);
+ curve.forEach(([x,y],i)=>{
+  const next=curve[(i+1)%count];
+  c.quadraticCurveTo(x,y,(x+next[0])/2,(y+next[1])/2);
+ });
+ c.closePath();
+}
+function strokeMask(c,stroke,filled=false){
+ const points=stroke.points;
+ if(!points.length)return;
+ c.save();
+ c.globalCompositeOperation=stroke.tool==='eraser'?'destination-out':'source-over';
+ c.strokeStyle=c.fillStyle='#fff';
+ c.lineWidth=stroke.width*2;
+ c.lineJoin=c.lineCap='round';
+ if(filled&&stroke.tool!=='eraser'&&points.length>=3&&contourArea(points)>24){
+  traceSmoothArea(c,points);
+  c.fill();
+ }else if(points.every(p=>p[0]===points[0][0]&&p[1]===points[0][1])){
+  c.beginPath();c.arc(points[0][0]*786,points[0][1]*1200,stroke.width,0,Math.PI*2);c.fill();
+ }else{
+  c.beginPath();
+  points.forEach(([x,y],i)=>i?c.lineTo(x*786,y*1200):c.moveTo(x*786,y*1200));
+  c.stroke();
+ }
+ c.restore();
+}
 function updateDrawingMask(){if(!maskDirty)return;const c=maskContext;c.clearRect(0,0,786,1200);c.fillStyle=c.strokeStyle='#fff';const filled=!!s.areaSet;if(filled&&s.damageSelection?.length&&damageProfile){for(const region of damageProfile.regions){if(!s.damageSelection.includes(region.id))continue;shape(c,region.points,786,1200);c.fill();c.lineWidth=(s.damageMarginPx??damageProfile.margin.cssPixels)*4;c.lineJoin=c.lineCap='round';c.stroke();}for(const stroke of s.strokes||[])if(stroke.tool==='eraser')strokeMask(c,stroke,true);if(drawing&&eraser&&current.length)strokeMask(c,{tool:'eraser',width:s.brushSize,points:current},false);maskDirty=false;return;}if(s.exampleArea){c.save();c.scale(2,2);c.translate(0,-60);if(filled)c.fill(new Path2D(EXAMPLE_AREA));else{c.lineWidth=s.brushSize;c.lineJoin=c.lineCap='round';c.stroke(new Path2D(EXAMPLE_AREA));}c.restore();}for(const p of s.paths){shape(c,p,786,1200);if(filled)c.fill();else{c.lineWidth=s.brushSize*2;c.lineJoin=c.lineCap='round';c.stroke();}}for(const stroke of s.strokes||[])strokeMask(c,stroke,filled);if(drawing&&current.length)strokeMask(c,{tool:eraser?'eraser':'brush',width:s.brushSize,points:current},false);maskDirty=false;}
 function setMendingArea(){
  if(!hasMendingArea()||(!s.exampleArea&&!s.paths.length&&!(s.strokes||[]).some(stroke=>stroke.tool==='brush'&&stroke.points.length>=3&&contourArea(stroke.points)>24))){toast('Draw around the area you’d like to mend.');return;}
