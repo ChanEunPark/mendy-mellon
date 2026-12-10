@@ -270,22 +270,6 @@ let stitchMaskKey='';
 let tileKey='',tileImage=null,tileTask=null;
 // Preserve Figma stitch geometry and shade it using the selected thread color.
 const tileSources=new Map();
-function textureThreads(svg,color){
- const ns='http://www.w3.org/2000/svg';
- const make=(tag,attrs)=>{const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el;};
- const defs=make('defs',{});
- const fiber=make('pattern',{id:'thread-fibers',width:1.35,height:1.35,patternUnits:'userSpaceOnUse',patternTransform:'rotate(38)'});
- fiber.append(make('path',{d:'M0 .2H1.35',stroke:'#FFFFFF','stroke-opacity':'.38','stroke-width':'.16'}),make('path',{d:'M0 .8H1.35',stroke:'#15232B','stroke-opacity':'.25','stroke-width':'.12'}));
- defs.append(fiber);svg.prepend(defs);
- const threads=[...svg.querySelectorAll('path[stroke="#FFFCF7"],path[stroke="#A18D76"]')];
- for(const original of threads){
-  const width=Math.max(.55,Number(original.getAttribute('stroke-width')||.48)*1.65);
-  const group=make('g',{'data-thread':'textured'});
-  const layer=(stroke,w,opacity,transform)=>{const el=original.cloneNode(false);el.setAttribute('stroke',stroke);el.setAttribute('stroke-width',w);el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');el.setAttribute('fill','none');if(opacity)el.setAttribute('opacity',opacity);if(transform)el.setAttribute('transform',transform);return el;};
-  group.append(layer('#0D1720',width+.28,.32,'translate(0 .24)'),layer(color||original.getAttribute('stroke'),width),layer('#FFFFFF',width*.24,.43,'translate(-.12 -.12)'),layer('url(#thread-fibers)',width*.9));
-  original.replaceWith(group);
- }
-}
 function updateThreadTab(svg){
  const group=svg.querySelector('[data-layout-picker] [filter^="url(#filter1_d"]');if(!group)return;
  const label=[...group.children].filter(el=>el.tagName.toLowerCase()==='path').at(-1);if(!label)return;
@@ -305,6 +289,7 @@ async function renderPatchChips(svg,version){
   const defs=document.createElementNS(ns,'defs');picker.append(defs);
   for(const swatch of picker.querySelectorAll('[data-swatch]')){
    const index=Number(swatch.dataset.swatch),id='patch-chip-'+version+'-'+index;
+   swatch.setAttribute('fill',addDenimFabric(svg,patches[index],id+'-denim'));
    const clip=document.createElementNS(ns,'clipPath'),shape=swatch.cloneNode(false);clip.id=id;shape.removeAttribute('data-swatch');shape.setAttribute('fill','#fff');shape.setAttribute('stroke','none');clip.append(shape);defs.append(clip);
    const image=document.createElementNS(ns,'image');image.setAttribute('href',href);image.setAttribute('x',25+(index%4)*93);image.setAttribute('y',435+Math.floor(index/4)*80);image.setAttribute('width','64');image.setAttribute('height','64');image.setAttribute('clip-path','url(#'+id+')');image.setAttribute('data-patch-pattern',String(pattern));swatch.after(image);
   }
@@ -377,6 +362,7 @@ function scene(c,w,h,project=false,includePhoto=false,blackOutput=false){
   layer.clearRect(0,0,786,1200);layer.globalCompositeOperation='source-over';
   const stitches=s.step>=4&&Number.isInteger(s.pattern)&&tileImage;
   layer.fillStyle=s.step<4?'#FF6B43':Number.isInteger(s.patch)?patches[s.patch]:Number.isInteger(s.color)?colors[s.color]:'#FF6B43';
+  if(s.step>=4&&Number.isInteger(s.patch)){const fabric=layer.createPattern(denimTile(patches[s.patch]),'repeat');fabric.setTransform(new DOMMatrix().scale(.5));layer.fillStyle=fabric;}
   layer.fillRect(0,0,786,1200);layer.globalCompositeOperation='destination-in';layer.drawImage(projectedArea,0,0);
   layer.globalCompositeOperation='source-over';
   if(stitches){
