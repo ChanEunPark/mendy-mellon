@@ -1,6 +1,7 @@
-// Temporary, laptop-local editing session shared by the camera and projector tabs.
+// Temporarily disabled for the public demo; keep the implementation for later testing.
+const handEditingEnabled=false;
 const handEditMode=new URLSearchParams(location.search).get('mode');
-const handBus=['camera','projector'].includes(handEditMode)&&typeof BroadcastChannel!=='undefined'
+const handBus=handEditingEnabled&&['camera','projector'].includes(handEditMode)&&typeof BroadcastChannel!=='undefined'
  ?new BroadcastChannel('mendy-hand-edit-v1'):null;
 let handPreview=null,handSession=null;
 const handMask=document.createElement('canvas');
@@ -80,7 +81,7 @@ function showHandHandles(c,p){
  }
 }
 function currentHandPreview(){
- if(!handPreview)return null;
+ if(!handEditingEnabled||!handPreview)return null;
  if(handPreview.id!=='mouse'&&Date.now()-handPreview.at>4500||s.step<3||s.step>6||!s.areaSet){handPreview=null;return null;}
  return handPreview;
 }
@@ -104,6 +105,7 @@ if(handBus&&handEditMode==='projector')handBus.onmessage=({data:m})=>{
 };
 
 async function startHandExperiment(){
+ if(!handEditingEnabled)return;
  if(handSession)return;
  if(!stream||video.readyState<2){toast('Start the camera on the laptop first.');return;}
  if(!handBus){toast('Use Chrome on the same laptop as the projector.');return;}
@@ -230,7 +232,7 @@ function updateProjectedHandInteraction(p,point,pinch){
  p.previousPinch=pinch;
 }
 function renderProjectorHandUI(){
- const visible=s.areaSet&&s.step>=3&&s.step<=6&&!alignment&&!calibrationLightActive();
+ const visible=handEditingEnabled&&s.areaSet&&s.step>=3&&s.step<=6&&!alignment&&!calibrationLightActive();
  if(!visible){if(projectorHandUI)projectorHandUI.hidden=true;if(handIndicator)handIndicator.hidden=true;return;}
  if(!projectorHandUI?.isConnected){projectorHandUI=document.createElement('div');projectorHandUI.className='projector-hand-ui';document.querySelector('.projector').append(projectorHandUI);projectorHandPhase='';}
  projectorHandUI.hidden=false;
@@ -250,13 +252,13 @@ function renderProjectorHandUI(){
 // Calibration temporarily owns the projector display and must hide these controls.
 function calibrationLightActive(){return typeof calibrationLight!=='undefined'&&!!calibrationLight&&Date.now()-calibrationLight.at<2500&&!!document.fullscreenElement&&s.step>=4&&s.areaSet;}
 function syncAutomaticHandEditing(){
- if(handEditMode!=='camera')return;
+ if(!handEditingEnabled||handEditMode!=='camera')return;
  if(!s.areaSet||s.step<3||s.step>6){autoHandSelection=null;return;}
  const key=shapeSelection(s);if(autoHandSelection===key||!stream||video.readyState<2)return;
  autoHandSelection=key;startHandExperiment();
 }
 window.addEventListener('DOMContentLoaded',()=>{
- if(handEditMode!=='camera')return;
+ if(!handEditingEnabled||handEditMode!=='camera')return;
  handBus?.addEventListener('message',({data})=>{if(data.kind!=='request-start')return;if(!stream||video.readyState<2){handBus.postMessage({kind:'unavailable'});return;}startHandExperiment();});
  events.addEventListener('message',()=>queueMicrotask(syncAutomaticHandEditing));
  video.addEventListener('playing',syncAutomaticHandEditing);
@@ -270,6 +272,7 @@ async function saveMouseShape(p){
  }catch{p.committing=false;toast('Could not save. Confirm the area and try again.');}
 }
 function bindProjectorMouse(){
+ if(!handEditingEnabled)return;
  let pointer=null;
  const point=e=>{
   const transform=getComputedStyle(canvas).transform;
